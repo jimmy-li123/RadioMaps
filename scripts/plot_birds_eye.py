@@ -22,9 +22,15 @@ from models.reduced_pilot import ReducedPilotNet
 from models.integrate import IntegrationNet
 
 
-def plot_sydney_birds_eye(save_path="outputs/svm_birds_eye_sydney.png"):
+def plot_sydney_birds_eye(save_path=None, n_train=None):
     dataset = "sydney"
     device = config.DEVICE
+
+    if save_path is None:
+        tag = f"svm_birds_eye_{dataset}"
+        if n_train is not None:
+            tag += f"_n{int(n_train)}"
+        save_path = f"outputs/{tag}.png"
 
     # 1. Load data & models
     UEloc, CSI, LoS = load_dataset(dataset)
@@ -33,11 +39,11 @@ def plot_sydney_birds_eye(save_path="outputs/svm_birds_eye_sydney.png"):
 
     x_loc = prepare_loc_features(UEloc, 1.0)
     x_pilot = prepare_pilot_features(CSI_fading, 15.0, 50)
-    train_idx, _, test_idx = split_indices(len(UEloc))
+    train_idx, _, test_idx = split_indices(len(UEloc), n_train=n_train)
 
-    model_rm = load_pretrained_model(RadioMapNet, "RM", dataset, device=device)
-    model_rp = load_pretrained_model(ReducedPilotNet, "RP", dataset, eta=50, device=device)
-    model_int = load_pretrained_model(IntegrationNet, "INT", dataset, eta=50, device=device)
+    model_rm = load_pretrained_model(RadioMapNet, "RM", dataset, n_train=n_train, device=device)
+    model_rp = load_pretrained_model(ReducedPilotNet, "RP", dataset, eta=50, n_train=n_train, device=device)
+    model_int = load_pretrained_model(IntegrationNet, "INT", dataset, eta=50, n_train=n_train, device=device)
 
     x_test_int = prepare_integration_features(model_rm, model_rp, x_loc[test_idx], x_pilot[test_idx], device)
 
@@ -59,6 +65,10 @@ def plot_sydney_birds_eye(save_path="outputs/svm_birds_eye_sydney.png"):
 
     # 2. Load trained SVM
     svm_path = config.SAVED_MODELS_DIR / f"SVM_{dataset}.joblib"
+    if n_train is not None:
+        sub_svm_path = config.SAVED_MODELS_DIR / f"SVM_{dataset}_n{int(n_train)}.joblib"
+        if sub_svm_path.exists():
+            svm_path = sub_svm_path
     if not svm_path.exists():
         raise FileNotFoundError(f"SVM model not found at {svm_path}. Please run train_svm.py first.")
     svm = joblib.load(svm_path)
@@ -108,11 +118,11 @@ def plot_sydney_birds_eye(save_path="outputs/svm_birds_eye_sydney.png"):
     ax1.scatter(test_ue[test_label == 1, 0], test_ue[test_label == 1, 1],
                 c=c_int, s=s_pt+4, alpha=0.8, edgecolors='black', linewidths=0.3,
                 label=f'IntegrationNet (Optimal: {np.mean(test_label==1)*100:.1f}%)')
-    ax1.scatter(bs_loc[0, 0], bs_loc[0, 1], marker='^', c='#ffea00', s=150, edgecolors='black',
+    ax1.scatter(bs_loc[0, 0], bs_loc[0, 1], marker='o', c='#ffea00', s=180, edgecolors='black', linewidths=2.0,
                 label='Base Station', zorder=10)
     ax1.set_xlim(-155, 155)
     ax1.set_ylim(-185, 185)
-    ax1.set_title("Sydney CBD: Ground Truth Optimal Policy\n(Net SE: RM=92.06%, INT=88.10%)", fontsize=13, fontweight='bold')
+    ax1.set_title(f"Sydney CBD: Ground Truth Optimal Policy\n(Net SE: RM={np.mean(rm_SE_test)/np.mean(opt_SE)*100:.2f}%, INT={np.mean(int_SE_net_test)/np.mean(opt_SE)*100:.2f}%)", fontsize=13, fontweight='bold')
     ax1.set_xlabel("East-West Distance (m)", fontsize=11)
     ax1.set_ylabel("North-South Distance (m)", fontsize=11)
     ax1.legend(loc="upper right", framealpha=0.9, fontsize=10)
@@ -125,7 +135,7 @@ def plot_sydney_birds_eye(save_path="outputs/svm_birds_eye_sydney.png"):
     ax2.scatter(test_ue[pred_label == 1, 0], test_ue[pred_label == 1, 1],
                 c=c_int, s=s_pt+4, alpha=0.8, edgecolors='black', linewidths=0.3,
                 label=f'Predicted IntegrationNet ({int_pct:.1f}%)')
-    ax2.scatter(bs_loc[0, 0], bs_loc[0, 1], marker='^', c='#ffea00', s=150, edgecolors='black',
+    ax2.scatter(bs_loc[0, 0], bs_loc[0, 1], marker='o', c='#ffea00', s=180, edgecolors='black', linewidths=2.0,
                 label='Base Station', zorder=10)
     ax2.set_xlim(-155, 155)
     ax2.set_ylim(-185, 185)
@@ -225,7 +235,7 @@ def plot_o1_birds_eye(save_path="outputs/svm_birds_eye_o1.png"):
     ax1.scatter(px[test_label == 1], py[test_label == 1],
                 c=c_int, s=s_pt, alpha=0.7,
                 label=f'IntegrationNet (Optimal: {np.mean(test_label==1)*100:.1f}%)')
-    ax1.scatter(bs_px, bs_py, marker='^', c='#ffea00', s=160, edgecolors='black',
+    ax1.scatter(bs_px, bs_py, marker='o', c='#ffea00', s=180, edgecolors='black', linewidths=2.0,
                 label='Base Station 3', zorder=10)
     ax1.set_title(f"O1 Scenario: Ground Truth Optimal Policy (Net SE: RM=64.24%, INT=90.77%)",
                   fontsize=13, fontweight='bold')
@@ -240,7 +250,7 @@ def plot_o1_birds_eye(save_path="outputs/svm_birds_eye_o1.png"):
     ax2.scatter(px[pred_label == 1], py[pred_label == 1],
                 c=c_int, s=s_pt, alpha=0.7,
                 label=f'Predicted IntegrationNet ({int_pct:.1f}%)')
-    ax2.scatter(bs_px, bs_py, marker='^', c='#ffea00', s=160, edgecolors='black',
+    ax2.scatter(bs_px, bs_py, marker='o', c='#ffea00', s=180, edgecolors='black', linewidths=2.0,
                 label='Base Station 3', zorder=10)
     ax2.set_title(f"O1 Scenario: SVM Spatial Discriminator Decisions (Accuracy: {accuracy:.1f}%, Net SE: {svm2opt:.2f}%)",
                   fontsize=13, fontweight='bold')

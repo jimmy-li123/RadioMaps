@@ -106,7 +106,8 @@ def load_dataset(dataset_name=None, return_aod=False, return_bsloc=False, elimin
 def get_base_parser(description="Train and evaluate MIMO beamforming model", 
                     default_epochs=None, 
                     default_eta=None,
-                    default_dataset=None):
+                    default_dataset=None,
+                    default_n_train=None):
     """
     Creates and returns the unified base ArgumentParser containing standard simulation
     and channel flags. Scripts with custom flags can call this and attach extra arguments.
@@ -115,6 +116,8 @@ def get_base_parser(description="Train and evaluate MIMO beamforming model",
         default_dataset = config.DEFAULT_DATASET
     if default_epochs is None:
         default_epochs = config.EPOCHS_RM
+    if default_n_train is None:
+        default_n_train = config.DEFAULT_N_TRAIN
 
     parser = argparse.ArgumentParser(description=description)
 
@@ -139,13 +142,17 @@ def get_base_parser(description="Train and evaluate MIMO beamforming model",
     parser.add_argument("--eta", type=int, default=eta_val, choices=[25, 50, 75, 100], 
                         help=f"Reduced pilot density percentage (25, 50, 75, 100). Default: {eta_val}.")
 
+    parser.add_argument("--n_train", "--n_samples", type=int, default=default_n_train,
+                        help=f"Number of training samples to use (subsampled from train split). Default: {default_n_train} (all).")
+
     return parser
 
 
 def parse_args(description="Train and evaluate MIMO beamforming model", 
                default_epochs=None, 
                default_eta=None,
-               default_dataset=None):
+               default_dataset=None,
+               default_n_train=None):
     """
     Shortcut that instantiates get_base_parser and returns parsed args for standard scripts.
     """
@@ -153,7 +160,8 @@ def parse_args(description="Train and evaluate MIMO beamforming model",
         description=description,
         default_epochs=default_epochs,
         default_eta=default_eta,
-        default_dataset=default_dataset
+        default_dataset=default_dataset,
+        default_n_train=default_n_train
     )
     return parser.parse_args()
 

@@ -39,7 +39,7 @@ def main():
 
     x_loc = prepare_loc_features(UEloc, loc_std)
     x_pilot = prepare_pilot_features(CSI_fading, SNR, eta)
-    train_idx, val_idx, test_idx = split_indices(len(UEloc))
+    train_idx, val_idx, test_idx = split_indices(len(UEloc), n_train=args.n_train)
     
     CSI_noise = add_noise(CSI_fading, SNR).astype(np.complex64)
     y_train = CSI_noise[train_idx]
@@ -51,8 +51,8 @@ def main():
     noise = power / (10 ** (SNR / 10))
 
     # Load pretrained upstream component models
-    model_rm = load_pretrained_model(RadioMapNet, "RM", dataset, device=device)
-    model_rp = load_pretrained_model(ReducedPilotNet, "RP", dataset, eta=eta, device=device)
+    model_rm = load_pretrained_model(RadioMapNet, "RM", dataset, n_train=args.n_train, device=device)
+    model_rp = load_pretrained_model(ReducedPilotNet, "RP", dataset, eta=eta, n_train=args.n_train, device=device)
 
     x_train_int = prepare_integration_features(model_rm, model_rp, x_loc[train_idx], x_pilot[train_idx], device)
     x_val_int = prepare_integration_features(model_rm, model_rp, x_loc[val_idx], x_pilot[val_idx], device)
@@ -60,10 +60,10 @@ def main():
 
     # Check if IntegrationNet weights are already computed
     model = IntegrationNet(Nc, Nt).to(device)
-    save_path, history_path = get_model_paths("INT", dataset, eta=eta)
+    save_path, history_path = get_model_paths("INT", dataset, eta=eta, n_train=args.n_train)
 
     if not load_weights_if_available(model, save_path, history_path, args.force_train, device):
-        print(f"Training IntegrationNet ({dataset}, eta={eta}%) for {args.epochs} epochs...")
+        print(f"Training IntegrationNet ({dataset}, eta={eta}%, N_train={len(train_idx)}) for {args.epochs} epochs...")
         model, history = train_model(
             model=model,
             x_train=x_train_int,

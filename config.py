@@ -61,16 +61,18 @@ NS              = 14                # 14 OFDM symbols per slot / resource block
                                                                                 
 # Simulation Defaults                                                           
 DEFAULT_SNR          = 15.0    # dB                                                 
-DEFAULT_FADING_RATIO = 0.1     # Rayleigh scattering K                              
+DEFAULT_FADING_RATIO = 0.1     # Rayleigh scattering K - noise                        
 DEFAULT_LOC_STD      = 1.0     # GPS standard deviation (meters)                    
 DEFAULT_ETA          = 50      # Reduced pilot density (50%)                        
 PILOT_OVERHEAD_RATIO = 0.0476  # 8 pilot REs / 168 total REs per RB             
-                                                                                
+DEFAULT_N_TRAIN      = None    # Number of training samples to use (None = all available, ~19.5k)
+
 # Benchmark Sweeps                                                              
 SWEEP_SNR          = [0, 5, 10, 15, 20, 25, 30]
 SWEEP_LOC_STD      = [0, 1, 2, 3, 4, 5]
 SWEEP_FADING_RATIO = [0.0, 0.05, 0.1, 0.15, 0.2]
 SWEEP_ETA          = [25, 50, 75, 100]
+SWEEP_N_TRAIN      = [250, 500, 1000, 2000, 5000, 10000]
 
 # Training Hyperparameters                                                      
 TEST_SIZE     = 0.2

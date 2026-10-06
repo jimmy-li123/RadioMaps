@@ -40,7 +40,7 @@ def main():
     x_pilot = prepare_pilot_features(CSI_fading, SNR, eta, Nc, Ns, Nt)
 
     # Deterministic train/val/test split
-    train_idx, val_idx, test_idx = split_indices(len(UEloc))
+    train_idx, val_idx, test_idx = split_indices(len(UEloc), n_train=args.n_train)
 
     x_train, x_val = x_pilot[train_idx], x_pilot[val_idx]
     y_train, y_val = CSI_noise[train_idx], CSI_noise[val_idx]
@@ -55,10 +55,10 @@ def main():
 
     # Check if weights are already computed
     model = ReducedPilotNet(Nc, Nt).to(device)
-    save_path, history_path = get_model_paths("RP", args.dataset, eta=eta)
+    save_path, history_path = get_model_paths("RP", args.dataset, eta=eta, n_train=args.n_train)
 
     if not load_weights_if_available(model, save_path, history_path, args.force_train, device):
-        print(f"Training ReducedPilotNet ({args.dataset}, eta={eta}%) for {args.epochs} epochs...")
+        print(f"Training ReducedPilotNet ({args.dataset}, eta={eta}%, N_train={N_train}) for {args.epochs} epochs...")
         model, history = train_model(
             model = model,
             x_train = x_train,

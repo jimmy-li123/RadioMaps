@@ -6,12 +6,7 @@ import torch
 from sklearn.model_selection import train_test_split
 
 import config
-from utils.metrics import (
-    add_error,
-    normalise_loc,
-    add_noise,
-    normalise_V,
-)
+
 # =====================================================================
 # Data and Feature Processing
 # =====================================================================
@@ -19,11 +14,13 @@ from utils.metrics import (
 def split_indices(n_samples: int,
                   test_size: float = config.TEST_SIZE,
                   val_size: float = config.VAL_SIZE,
-                  random_state: int = config.RANDOM_SEED):
+                  random_state: int = config.RANDOM_SEED,
+                  n_train: int = config.DEFAULT_N_TRAIN):
     """
     Deterministically splits n_samples into train, validation, and test indices.
     Stage 1: Split into (1 - test_size) train_val and test_size test.
     Stage 2: Split train_val into (1 - val_size) train and val_size val.
+    Stage 3 (optional): Subsample train_idx to n_train samples if specified.
 
     Returns:
         train_idx, val_idx, test_idx: 1D numpy integer index arrays.
@@ -42,6 +39,17 @@ def split_indices(n_samples: int,
         random_state=random_state
     )
 
+    if n_train is not None:
+        if isinstance(n_train, float) and 0.0 < n_train <= 1.0:
+            num_train = int(len(train_idx) * n_train)
+        else:
+            num_train = int(n_train)
+
+        if 0 < num_train < len(train_idx):
+            rng = np.random.RandomState(random_state)
+            train_idx = rng.choice(train_idx, size=num_train, replace=False)
+            train_idx = np.sort(train_idx)
+
     return train_idx, val_idx, test_idx
 
 
@@ -55,6 +63,7 @@ def prepare_loc_features(UEloc: np.ndarray,
     Returns:
         loc_norm: (N, 2) normalized noisy coordinates for RadioMapNet.
     """
+    from utils.metrics import add_error, normalise_loc
     UEloc_error = add_error(UEloc, loc_std)
     return normalise_loc(UEloc_error).astype(np.float32)
 
@@ -102,6 +111,7 @@ def prepare_pilot_features(CSI_fading: np.ndarray,
         pilot_comp: (N, Nc, Nt, 2) float32 tensor for ReducedPilotNet input.
         (Optional) CSI_pilot: (N, Nt) complex masked pilot measurements if return_raw_pilots=True.
     """
+    from utils.metrics import add_noise
     # Resource block repeated across Ns OFDM symbols: (N, Nc, Ns, Nt)
     CSI_RB = np.repeat(CSI_fading, Ns, axis=2)
     CSI_noise_RB = add_noise(CSI_RB, snr)
@@ -153,6 +163,7 @@ def prepare_integration_features(model_rm: torch.nn.Module,
     Returns:
         x_int: (N, Nc, Nt, 4) float32 feature array for IntegrationNet.
     """
+    from utils.metrics import normalise_V
     model_rm.eval()
     model_rp.eval()
 
@@ -189,10 +200,11 @@ def generate_svm_labels(rm_se, int_net_se):
 # =====================================================================
 import json
 
-def get_model_paths(model_name: str, dataset: str = "sydney", eta: int = None):
+def get_model_paths(model_name: str, dataset: str = "sydney", eta: int = None, n_train: int = None):
     """
     Resolves checkpoint .pth and history .json paths.
     Supports legacy filenames (e.g. RM.pth for RM_sydney.pth, RP_50.pth for RP_sydney_50.pth).
+    When n_train is provided, appends '_n{n_train}' to differentiate models trained on fewer samples.
     """
     config.SAVED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
     config.OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -200,16 +212,18 @@ def get_model_paths(model_name: str, dataset: str = "sydney", eta: int = None):
     tag = f"{model_name}_{dataset}"
     if eta is not None:
         tag += f"_{int(eta)}"
+    if n_train is not None:
+        tag += f"_n{int(n_train)}"
 
     save_path = config.SAVED_MODELS_DIR / f"{tag}.pth"
-    if not save_path.exists() and dataset == "sydney":
+    if n_train is None and not save_path.exists() and dataset == "sydney":
         legacy_tag = f"{model_name}" if eta is None else f"{model_name}_{int(eta)}"
         legacy_path = config.SAVED_MODELS_DIR / f"{legacy_tag}.pth"
         if legacy_path.exists():
             save_path = legacy_path
 
     history_path = config.OUTPUTS_DIR / f"{tag}_history.json"
-    if not history_path.exists() and dataset == "sydney":
+    if n_train is None and not history_path.exists() and dataset == "sydney":
         legacy_tag = f"{model_name}" if eta is None else f"{model_name}_{int(eta)}"
         legacy_hist = config.OUTPUTS_DIR / f"{legacy_tag}_history.json"
         if legacy_hist.exists():
@@ -253,14 +267,21 @@ def load_pretrained_model(model_class,
                           model_name: str,
                           dataset: str = "sydney",
                           eta: int = None,
+                          n_train: int = None,
                           device: str = config.DEVICE,
                           Nc: int = config.NC,
                           Nt: int = config.NT) -> torch.nn.Module:
     """
     Loads and returns an evaluation-ready pretrained model instance.
-    Raises FileNotFoundError if weights do not exist.
+    If n_train is specified but that specific checkpoint is not found,
+    falls back to the full dataset checkpoint if available.
     """
-    save_path, _ = get_model_paths(model_name, dataset, eta)
+    save_path, _ = get_model_paths(model_name, dataset, eta=eta, n_train=n_train)
+    if not save_path.exists() and n_train is not None:
+        fallback_path, _ = get_model_paths(model_name, dataset, eta=eta, n_train=None)
+        if fallback_path.exists():
+            save_path = fallback_path
+
     if not save_path.exists():
         raise FileNotFoundError(
             f"Pretrained weights for {model_name} ({dataset}) not found at {save_path}. "

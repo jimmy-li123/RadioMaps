@@ -35,14 +35,14 @@ def main():
     device = config.DEVICE
 
     # Load Arrays
-    UEloc, CSI, LoS = load_dataset(dataset)
+    UEloc, CSI, LoS, BSloc = load_dataset(dataset, return_bsloc=True)
     UEloc, CSI = eliminate_block(UEloc, CSI)
     CSI_fading = add_fading(CSI, fading_ratio)
     
     x_loc = prepare_loc_features(UEloc, loc_std)
     x_pilot = prepare_pilot_features(CSI_fading, SNR, eta)
     
-    train_idx, _, test_idx = split_indices(len(UEloc))
+    train_idx, _, test_idx = split_indices(len(UEloc), n_train=args.n_train)
     CSI_train, CSI_test = CSI_fading[train_idx], CSI_fading[test_idx]
     LoS_test = LoS[test_idx]
     
@@ -50,9 +50,9 @@ def main():
     noise = power / (10 ** (SNR / 10))
 
     # Load pretrained models
-    model_rm = load_pretrained_model(RadioMapNet, "RM", dataset, device=device)
-    model_rp = load_pretrained_model(ReducedPilotNet, "RP", dataset, eta=eta, device=device)
-    model_int = load_pretrained_model(IntegrationNet, "INT", dataset, eta=eta, device=device)
+    model_rm = load_pretrained_model(RadioMapNet, "RM", dataset, n_train=args.n_train, device=device)
+    model_rp = load_pretrained_model(ReducedPilotNet, "RP", dataset, eta=eta, n_train=args.n_train, device=device)
+    model_int = load_pretrained_model(IntegrationNet, "INT", dataset, eta=eta, n_train=args.n_train, device=device)
 
     x_train_int = prepare_integration_features(model_rm, model_rp, x_loc[train_idx], x_pilot[train_idx], device)
     x_test_int = prepare_integration_features(model_rm, model_rp, x_loc[test_idx], x_pilot[test_idx], device)
@@ -85,7 +85,10 @@ def main():
 
     # Check if SVM model is already computed
     config.SAVED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    svm_path = config.SAVED_MODELS_DIR / f"SVM_{dataset}.joblib"
+    svm_tag = f"SVM_{dataset}"
+    if args.n_train is not None:
+        svm_tag += f"_n{int(args.n_train)}"
+    svm_path = config.SAVED_MODELS_DIR / f"{svm_tag}.joblib"
 
     if svm_path.exists() and not args.force_train and not args.tune:
         rel_path = svm_path.relative_to(PROJECT_ROOT) if svm_path.is_relative_to(PROJECT_ROOT) else svm_path
@@ -95,13 +98,13 @@ def main():
         if args.tune:
             from sklearn.model_selection import GridSearchCV
             print("Running GridSearchCV for SVM hyperparameters...")
-            grid = GridSearchCV(SVC(), config.PARAM_GRID_MIN, cv=5, n_jobs=-1, verbose=1)
+            grid = GridSearchCV(SVC(class_weight='balanced'), config.PARAM_GRID_MIN, cv=5, n_jobs=-1, verbose=1)
             grid.fit(x_loc[train_idx], train_label)
             svm = grid.best_estimator_
             print(f"Best parameters: {grid.best_params_}")
         else:
-            print("Training SVM with fast default parameters (C=10, gamma='scale')...")
-            svm = SVC(C=10, gamma='scale', kernel='rbf')
+            print("Training SVM with fast default parameters (C=10, gamma='scale', class_weight='balanced')...")
+            svm = SVC(C=10, gamma='scale', kernel='rbf', class_weight='balanced')
             svm.fit(x_loc[train_idx], train_label)
 
         joblib.dump(svm, svm_path)
@@ -148,7 +151,18 @@ def main():
     if args.plot:
         import matplotlib.pyplot as plt
         config.OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-        plot_path = config.OUTPUTS_DIR / f"svm_decisions_{dataset}.png"
+        plot_tag = f"svm_decisions_{dataset}"
+        if args.n_train is not None:
+            plot_tag += f"_n{int(args.n_train)}"
+        plot_path = config.OUTPUTS_DIR / f"{plot_tag}.png"
+
+        # Calculate normalized BS coordinates if BSloc is available
+        bs_norm_x, bs_norm_y = None, None
+        if BSloc is not None:
+            x_min, x_max = np.min(UEloc[:, 0]), np.max(UEloc[:, 0])
+            y_min, y_max = np.min(UEloc[:, 1]), np.max(UEloc[:, 1])
+            bs_norm_x = (BSloc[0, 0] - x_min) / (x_max - x_min + 1e-12)
+            bs_norm_y = (BSloc[0, 1] - y_min) / (y_max - y_min + 1e-12)
 
         plt.figure(figsize=(12, 5))
 
@@ -156,20 +170,24 @@ def main():
         plt.subplot(1, 2, 1)
         plt.scatter(x_loc[test_idx][test_label == 0, 0], x_loc[test_idx][test_label == 0, 1], c='#1f77b4', s=10, alpha=0.6, label='Radio Map (Best)')
         plt.scatter(x_loc[test_idx][test_label == 1, 0], x_loc[test_idx][test_label == 1, 1], c='#ff7f0e', s=10, alpha=0.6, label='IntegrationNet (Best)')
+        if bs_norm_x is not None:
+            plt.scatter(bs_norm_x, bs_norm_y, marker='o', c='#ffea00', s=150, edgecolors='black', linewidths=2.0, zorder=10, label='Base Station')
         plt.title("Ground Truth Optimal Decision")
         plt.xlabel("Normalized X")
         plt.ylabel("Normalized Y")
-        plt.legend()
+        plt.legend(loc="upper right")
         plt.grid(True, alpha=0.3)
 
         # SVM Prediction
         plt.subplot(1, 2, 2)
         plt.scatter(x_loc[test_idx][pred_label == 0, 0], x_loc[test_idx][pred_label == 0, 1], c='#1f77b4', s=10, alpha=0.6, label='Predicted Radio Map')
         plt.scatter(x_loc[test_idx][pred_label == 1, 0], x_loc[test_idx][pred_label == 1, 1], c='#ff7f0e', s=10, alpha=0.6, label='Predicted IntegrationNet')
+        if bs_norm_x is not None:
+            plt.scatter(bs_norm_x, bs_norm_y, marker='o', c='#ffea00', s=150, edgecolors='black', linewidths=2.0, zorder=10, label='Base Station')
         plt.title(f"SVM Predicted Decision (Acc: {accuracy:.1f}%)")
         plt.xlabel("Normalized X")
         plt.ylabel("Normalized Y")
-        plt.legend()
+        plt.legend(loc="upper right")
         plt.grid(True, alpha=0.3)
 
         plt.tight_layout()
@@ -182,7 +200,7 @@ def main():
         try:
             from scripts.plot_birds_eye import plot_sydney_birds_eye, plot_o1_birds_eye
             if dataset == "sydney":
-                plot_sydney_birds_eye()
+                plot_sydney_birds_eye(n_train=args.n_train)
             elif dataset == "o1":
                 plot_o1_birds_eye()
         except Exception as e:

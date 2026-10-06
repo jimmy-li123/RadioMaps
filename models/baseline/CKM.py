@@ -29,13 +29,13 @@ def main():
 
     CSI_fading = add_fading(CSI, fading_ratio)
 
-    # Dividing training and test set
-    x_train, x_test, y_train, y_test, AoD_train, AoD_test, LoS_train, LoS_test = train_test_split(
-        UEloc, CSI_fading, AoD, LoS,
-        test_size = config.TEST_SIZE, 
-        random_state = config.RANDOM_SEED
-    )
-    N_train, N_test = AoD_train.shape[0], AoD_test.shape[0]
+    # Dividing training and test set with consistent split and optional subsampling
+    train_idx, _, test_idx = split_indices(len(UEloc), n_train=args.n_train)
+    x_train, x_test = UEloc[train_idx], UEloc[test_idx]
+    y_train, y_test = CSI_fading[train_idx], CSI_fading[test_idx]
+    AoD_train, AoD_test = AoD[train_idx], AoD[test_idx]
+    LoS_train, LoS_test = LoS[train_idx], LoS[test_idx]
+    N_train, N_test = len(train_idx), len(test_idx)
 
     # Adding position error to test data
     x_test = add_error(x_test, loc_std)

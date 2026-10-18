@@ -1,5 +1,5 @@
 """
-scripts/sweep_sample_sizes.py
+scripts/experiments/sweep_sample_sizes.py
 
 Benchmarks the effect of training sample size (N_train) on:
 - Radio Map (RM) spectral efficiency (% of optimal, LoS vs NLoS)
@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from sklearn.svm import SVC
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 

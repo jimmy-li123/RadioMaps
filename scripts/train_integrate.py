@@ -126,13 +126,11 @@ if __name__ == "__main__":
 Integration Net Results (SYDNEY @ SNR=15.0dB, eta=50%)
 ==================================================
 Pilot overhead rho (eta=50%): 4.76%
-Raw INT SE:   7.265 bps/Hz
-Net INT SE:   6.919 bps/Hz
-opt_SE:       7.853 bps/Hz
-Raw INT2opt:  92.506 %
-Net INT2opt:  88.101 %
-Net INT LoS:  89.080 %
-Net INT NLoS: 72.965 %
+Raw INT SE:   7.448 bps/Hz
+Net INT SE:   7.093 bps/Hz
+opt_SE:       7.923 bps/Hz
+Raw INT2opt:  94.004 %
+Net INT2opt:  89.527 %
+Net INT LoS:  91.475 %
+Net INT NLoS: 59.724 %
 """
-
-# Radio maps comtributes much more than reduced pilots did here, as it learns the 3D building morphology better

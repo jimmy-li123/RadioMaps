@@ -13,6 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import config
 from utils.metrics import *
+from utils.data_helpers import subcarrier_frequency_offsets
 
 def main():
     args = parse_args(description="Evaluate Channel Knowledge Map (CKM) baseline")
@@ -38,7 +39,7 @@ def main():
     N_train, N_test = len(train_idx), len(test_idx)
 
     # Adding position error to test data
-    x_test = add_error(x_test, loc_std)
+    x_test = add_error(UEloc, loc_std)[test_idx]
 
     # Calculate distance by IDW (inverse distance weighting)
     dist = cdist(x_test, x_train, metric='euclidean')   # (N, n_dist)
@@ -58,13 +59,14 @@ def main():
     AoD_interp = np.arctan2(sin_interp, cos_interp)
 
     theta = AoD_interp[:, None, None, None]
-    lamda = (c / (f + np.arange(Nc) * B / Nc))[None, :, None, None]
+    frequency_offsets = subcarrier_frequency_offsets(args.dataset)
+    lamda = (c / (f + frequency_offsets))[None, :, None, None]
     antenna_index = np.arange(Nt)[None, None, :, None]
     phase = (-2 * np.pi * antenna_index * d * np.sin(theta) / lamda)
 
     V_CKM = normalise_V(np.exp(1j * phase).astype(np.complex64))
 
-    power = (np.linalg.norm(CSI_fading))**2 / np.prod(CSI_fading.shape)
+    power = (np.linalg.norm(y_train))**2 / np.prod(y_train.shape)
     noise = power / (10 ** (SNR / 10))
 
     ## Calculate spectral efficiency and optimum
@@ -90,9 +92,9 @@ def main():
 if __name__ == '__main__':
     main()
 
-# CKM2opt: 94.034 %
-# CKM LoS: 94.514 %
-# CKM NLoS: 86.585 %
-
-
-
+"""
+=== CKM Baseline (sydney) ===
+CKM2opt:  88.942 %
+CKM LoS:  90.066 %
+CKM NLoS: 71.742 %
+"""

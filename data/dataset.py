@@ -2,18 +2,9 @@
 data/dataset.py
 
 Purpose:
-Parses raw ray-tracing .mat files from data/raw/ and synthesises the frequency-domain MIMO channel matrix CSI.npy alongside user coordinates, base station positions, AoD, and LoS labels in data/processed/.
-
-Steps for Implementation:
-- Load configuration constants and paths from config.py (RAW_DATA_DIR, PROCESSED_DATA_DIR, FC, B, NT, NR, NC, etc.).
-- Load raw .mat arrays (power, phase, delay, AoD, rx_pos, tx_pos, inter).
-- Filter active receivers where power is non-NaN and convert power from dBm to linear scale.
-- Extract 2D coordinates (UEloc, BSloc) and dominant path Angle-of-Departure (AoD).
-- Classify LoS vs NLoS using interaction counts from inter_t001_tx000_r000.mat (0 interactions = direct LoS).
-- Synthesise multi-carrier MIMO channel tensors CSI of shape (N, Nc, 1, Nt) using steering vectors and subcarrier delays.
-- Normalise CSI by its maximum absolute value and save CSI.npy, UEloc.npy, BSloc.npy, AoD.npy, and LoS.npy to data/processed/.
+Generate the default 15 kHz Sydney channel grid from the raw ray paths.
+The historical 833 kHz dataset and its model outputs are archived separately.
 """
-# ! TODO plot overlay?
 
 import os
 import sys
@@ -47,17 +38,6 @@ def process_dataset():
     out_dir = config.PROCESSED_DATA_DIR
 
     os.makedirs(out_dir, exist_ok=True)
-    os.makedirs(config.BASE_DIR / "data", exist_ok=True)
-
-    # Save Experiment Sweep Benchmarks from config
-    np.save(out_dir / 'fading_ratio.npy', np.array(config.SWEEP_FADING_RATIO))
-    np.save(out_dir / 'loc_std.npy', np.array(config.SWEEP_LOC_STD))
-    np.save(out_dir / 'SNR.npy', np.array(config.SWEEP_SNR))
-
-    # Also save to data/ root for backward compatibility
-    np.save(config.BASE_DIR / 'data' / 'fading_ratio.npy', np.array(config.SWEEP_FADING_RATIO))
-    np.save(config.BASE_DIR / 'data' / 'loc_std.npy', np.array(config.SWEEP_LOC_STD))
-    np.save(config.BASE_DIR / 'data' / 'SNR.npy', np.array(config.SWEEP_SNR))
 
     # Physical parameters from config or params.json
     params_path = raw_dir / 'params.json'
@@ -77,7 +57,10 @@ def process_dataset():
     lambda_val = c / fc
     d = config.ANTENNA_SPACING
 
-    print(f"System Configuration: fc = {fc / 1e9:.2f} GHz, Bandwidth = {B / 1e6:.1f} MHz, Nt = {Nt}, Nr = {Nr}, Nc = {Nc}")
+    spacing_hz = float(config.SUBCARRIER_SPACING_HZ)
+    if spacing_hz <= 0 or Nc * spacing_hz > B:
+        raise ValueError("The Sydney OFDM grid must fit within the raw ray-tracing bandwidth")
+    print(f"System Configuration: fc = {fc / 1e9:.2f} GHz, raw bandwidth = {B / 1e6:.1f} MHz, subcarrier spacing = {spacing_hz / 1e3:g} kHz, Nt = {Nt}, Nr = {Nr}, Nc = {Nc}")
 
     # Load raw data files
     power_raw = load_mat(raw_dir / 'power_t001_tx000_r000.mat')
@@ -122,7 +105,7 @@ def process_dataset():
 
     # Multi-carrier MIMO Channel Synthesis
     # Baseband subcarrier frequency offsets (phase_raw already contains carrier phase -2*pi*fc*tau)
-    subcarrier_offsets = np.arange(Nc) * (B / Nc)
+    subcarrier_offsets = np.arange(Nc, dtype=np.float64) * spacing_hz
     antenna_indices = np.arange(Nt)
 
     # Valid path mask and conversion to linear power (dBm -> linear)
@@ -162,12 +145,25 @@ def process_dataset():
         CSI = CSI / max_c
     CSI = CSI.astype(np.complex64)
 
-    # Save to data/processed/
+    # Save the channel and its grid definition together.
     np.save(out_dir / 'CSI.npy', CSI)
     np.save(out_dir / 'UEloc.npy', UEloc)
     np.save(out_dir / 'BSloc.npy', BSloc)
     np.save(out_dir / 'AoD.npy', AoD)
     np.save(out_dir / 'LoS.npy', LoS)
+    grid_metadata = {
+        'dataset': 'sydney',
+        'carrier_frequency_hz': float(fc),
+        'raw_bandwidth_hz': float(B),
+        'subcarrier_spacing_hz': spacing_hz,
+        'subcarrier_offsets_hz': subcarrier_offsets.tolist(),
+        'n_subcarriers': int(Nc),
+        'n_active_users': int(N_ue),
+        'n_bs_antennas': int(Nt),
+        'channel_normalization_max_abs': float(max_c),
+        'source': 'data/raw ray paths; data/dataset.py',
+    }
+    (out_dir / 'grid.json').write_text(json.dumps(grid_metadata, indent=2) + '\n')
 
     print(f"\nProcessing Complete. Saved to: {out_dir}")
     print(f"  CSI.npy   : Shape {CSI.shape}, Dtype {CSI.dtype}")

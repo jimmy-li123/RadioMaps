@@ -124,27 +124,27 @@ if __name__ == "__main__":
 
 # ! Need to verify somehow
 """
-==================================================                                                                                     
-Reduced Pilots Results (SYDNEY @ SNR=15.0dB, eta=50%)                                                                                  
-==================================================                                                                                     
-Pilot overhead rho (eta=50%): 4.76%                                                                                                    
-Raw RP SE:    5.105 bps/Hz                                                                                                             
-Net RP SE:    4.862 bps/Hz                                                                                                             
-opt_SE:       7.853 bps/Hz                                                                                                             
-Raw RP2opt:   65.004 %                                                                                                                 
-Net RP2opt:   61.908 %   
-Net RP LoS:   64.528 %
-Net RP NLoS:  21.390 %
+==================================================
+Reduced Pilots Results (SYDNEY @ SNR=15.0dB, eta=50%)
+==================================================
+Pilot overhead rho (eta=50%): 4.76%
+Raw RP SE:    6.807 bps/Hz
+Net RP SE:    6.483 bps/Hz
+opt_SE:       7.923 bps/Hz
+Raw RP2opt:   85.916 %
+Net RP2opt:   81.825 %
+Net RP LoS:   84.050 %
+Net RP NLoS:  47.782 %
 
 Compared to the original paper:
     - Lower SNR
     - the RP2opt doesn't include the resource penalty
     - Different scenario
 
-Therefore:
-    - RM is better when memorising 3D building layout, but fails when theres GPS positioning error or dynamic fading
-    - RP measures real-time channel fading, but suffers in complex multipath as 16 causes spatial alisasing and pilot overhead penalties
-
-    - The best will be a combination of both
+What this run shows:
+    - RM has higher net SE than standalone RP at 1 m position error, especially on NLoS users.
+    - RP has higher raw SE than RM, but its assumed pilot overhead reverses that ranking.
+    - GPS-error and mobility effects need separate sweeps; this static run does not isolate them.
+    - Integration and SVM results should be read from their own scripts.
 
 """

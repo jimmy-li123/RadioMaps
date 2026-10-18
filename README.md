@@ -14,12 +14,13 @@ This project builds upon Yang et al. (2025), *"Radio Map-Based Beamforming Assis
 | Parameter | Symbol | Value | Notes |
 | :--- | :--- | :--- | :--- |
 | Carrier Frequency | $f_c$ | 3.5 GHz | Mid-band 5G / sub-6G |
-| Bandwidth | $B$ | 10 MHz | 1 Resource Block (RB) allocation |
+| Raw scenario bandwidth | $B$ | 10 MHz | Frequency span in the Sydney ray-tracing files |
+| Sydney subcarrier spacing | $\Delta f$ | 15 kHz | 12 adjacent subcarriers form a 180 kHz resource block |
 | Transmit Antennas (BS) | $N_t$ | 32 | Uniform Linear Array (ULA), $d = \lambda / 2$ |
 | Receive Antennas (UE) | $N_r$ | 1 | Single antenna mobile equipment |
 | OFDM Subcarriers | $N_c$ | 12 | Standard 12 subcarriers per RB |
 | OFDM Symbols per Slot | $N_s$ | 14 | Standard 3GPP slot duration |
-| Pilot Overhead Ratio | $\rho$ | 4.76% | At $\eta = 50\%$ pilot density (16 pilot REs / 168 total REs) |
+| Pilot Overhead Ratio | $\rho$ | 4.76% | Paper assumption: 8 shared pilot REs / 168 total REs at $\eta = 50\%$; the code samples 16 distinct cells |
 | Default SNR | $\text{SNR}$ | 15.0 dB | Sweep: 0 to 30 dB |
 | GPS Positioning Error | $\sigma_{\text{GPS}}$ | 1.0 m | Gaussian noise sweep: 0 to 5 m |
 | Rayleigh Scattering Ratio | $K$ | 0.1 | Fast fading perturbation sweep: 0.0 to 0.2 |
@@ -35,10 +36,16 @@ RadioMaps/
     ├── train.py                   # Master multi-model training orchestrator
     ├── evaluate.py                # Master benchmarking & evaluation suite
     │
-    ├── scripts/                   # Model training and experiment execution scripts
+    ├── scripts/                   # Main training and benchmark commands
     │   ├── train_radio_map.py     # Radio Map MLP training & evaluation script
     │   ├── train_reduced_pilot.py # Reduced Pilot ResNet training & evaluation script
-    │   └── train_integrate.py     # Integration fusion CNN training script
+    │   ├── train_integrate.py     # Integration fusion CNN training script
+    │   ├── train_svm.py           # RM-versus-integration selector
+    │   ├── save_sydney_split.py   # Reproducible Sydney split IDs
+    │   ├── evaluate_static_baselines.py
+    │   ├── plot_static_baselines.py
+    │   ├── checks/               # Small validation and Sionna feasibility probes
+    │   └── experiments/          # Optional mobility previews, plots, mesh export, sweeps
     │
     ├── data/                      # Multi-simulation dataset management
     │   ├── README.md              # Dataset format specifications and import instructions
@@ -62,7 +69,11 @@ RadioMaps/
     │   └── verify_sim.py          # Dataset sanity and compatibility verification tool
     │
     ├── saved_models/              # Trained PyTorch model checkpoints (.pth)
-    └── outputs/                   # Training curves, history logs, and evaluation metrics
+    └── outputs/                   # Gitignored generated files
+        ├── static/                # Training histories, static evaluations, and plots
+        ├── mobility/              # Moving-user evaluations and figures
+        ├── checks/                # Reproducible validation artifacts
+        └── splits/                # Shared saved train/validation/test IDs
 ```
 
 ---
@@ -97,6 +108,16 @@ RadioMaps/
 ## Workflow & Execution
 
 All models support standard command-line flags (`--dataset`, `--force-train`, `--epochs`, `--batch_size`, `--lr`, `--snr`, `--eta`).
+
+The top-level `scripts/` commands are the entry points for training and reproducing the static benchmark. `scripts/checks/` contains small validation runs; `scripts/experiments/` contains optional research previews and visualizations. Run all commands from the repository root. For example:
+
+```bash
+python scripts/save_sydney_split.py
+python scripts/train_radio_map.py --dataset sydney
+python scripts/evaluate_static_baselines.py
+python scripts/checks/check_sydney_timing.py
+python scripts/experiments/export_sydney_sionna_mesh.py
+```
 
 ### 1. Algorithmic Baselines
 Evaluate the geometric baseline (GBM) or spatial database baseline (CKM):
@@ -146,4 +167,3 @@ Evaluated at $\text{SNR} = 15\text{ dB}$, $\sigma_{\text{GPS}} = 1.0\text{ m}$, 
 > [!NOTE]
 > - In Sydney CBD, rich multipath scattering causes higher spatial aliasing for reduced antenna sampling ($\eta=50\%$), making Radio Maps and CKM superior for NLoS paths.
 > - Reduced Pilots measures real-time fading directly, excelling when LoS is dominant and spatial correlation is high.
-

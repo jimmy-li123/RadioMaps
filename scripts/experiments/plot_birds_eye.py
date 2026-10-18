@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 from PIL import Image
 import joblib
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -22,15 +22,15 @@ from models.reduced_pilot import ReducedPilotNet
 from models.integrate import IntegrationNet
 
 
-def plot_sydney_birds_eye(save_path=None, n_train=None):
+def plot_sydney_birds_eye(save_path=None, n_train=config.DEFAULT_N_TRAIN):
     dataset = "sydney"
     device = config.DEVICE
 
     if save_path is None:
         tag = f"svm_birds_eye_{dataset}"
-        if n_train is not None:
+        if n_train is not None and n_train > 0:
             tag += f"_n{int(n_train)}"
-        save_path = f"outputs/{tag}.png"
+        save_path = config.OUTPUTS_DIR / "static" / "plots" / f"{tag}.png"
 
     # 1. Load data & models
     UEloc, CSI, LoS = load_dataset(dataset)
@@ -65,7 +65,7 @@ def plot_sydney_birds_eye(save_path=None, n_train=None):
 
     # 2. Load trained SVM
     svm_path = config.SAVED_MODELS_DIR / f"SVM_{dataset}.joblib"
-    if n_train is not None:
+    if n_train is not None and n_train > 0:
         sub_svm_path = config.SAVED_MODELS_DIR / f"SVM_{dataset}_n{int(n_train)}.joblib"
         if sub_svm_path.exists():
             svm_path = sub_svm_path
@@ -155,7 +155,9 @@ def plot_sydney_birds_eye(save_path=None, n_train=None):
     print(f"Saved Sydney bird's-eye overlay to {out_p}")
 
 
-def plot_o1_birds_eye(save_path="outputs/svm_birds_eye_o1.png"):
+def plot_o1_birds_eye(save_path=None):
+    if save_path is None:
+        save_path = config.OUTPUTS_DIR / "static" / "plots" / "svm_birds_eye_o1.png"
     dataset = "o1"
     device = config.DEVICE
 
@@ -270,9 +272,11 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", type=str, default="both", choices=["sydney", "o1", "both"])
+    parser.add_argument("--n_train", type=int, default=config.DEFAULT_N_TRAIN,
+                        help=f"Number of training samples. Default: {config.DEFAULT_N_TRAIN}.")
     args = parser.parse_args()
 
     if args.dataset in ["sydney", "both"]:
-        plot_sydney_birds_eye()
+        plot_sydney_birds_eye(n_train=args.n_train)
     if args.dataset in ["o1", "both"]:
         plot_o1_birds_eye()

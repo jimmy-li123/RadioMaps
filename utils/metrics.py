@@ -3,14 +3,6 @@ utils/metrics.py
 
 Purpose:
 Provides core mathematical and channel impairment utilities, beamforming vector power normalization, spectral efficiency calculation, and the PyTorch unsupervised loss function.
-
-Steps for Implementation:
-- Implement channel perturbation functions: add_error (GPS noise), normalise_loc, add_fading (Rayleigh scattering), and add_noise (AWGN).
-- Implement normalise_V to enforce the unit-power constraint ||V||^2 = 1 on beamforming vectors.
-- Implement cal_SE for per-user and per-subcarrier Shannon capacity rate calculation: log2(1 + SNR).
-- Implement compute to separate spectral efficiency results into LoS vs NLoS user groups.
-- Implement optimal_svd_beamforming via SVD on perfect CSI as the theoretical upper-bound benchmark.
-- Implement the PyTorch custom unsupervised loss su_loss that minimizes negative mean spectral efficiency: -E[log2(1 + |HV|^2 / sigma^2)].
 """
 
 
@@ -143,7 +135,7 @@ def get_base_parser(description="Train and evaluate MIMO beamforming model",
                         help=f"Reduced pilot density percentage (25, 50, 75, 100). Default: {eta_val}.")
 
     parser.add_argument("--n_train", "--n_samples", type=int, default=default_n_train,
-                        help=f"Number of training samples to use (subsampled from train split). Default: {default_n_train} (all).")
+                        help=f"Number of training samples to use (subsampled from train split). Default: {default_n_train} (use 0 for all).")
 
     return parser
 
@@ -211,26 +203,28 @@ def normalise_loc(loc):
     loc_norm[:,1] = (loc[:,1] - y_min) / y_len
     return loc_norm
 
-def add_fading(CSI, K):
-    """                                                                      
-    Adds Rayleigh fading to CSI based on scattering power ratio K.           
-                                                                                
-    input:  CSI (N, Nc, Nr, Nt), K: random scattering power ratio            
-    output: CSI_fading (N, Nc, Nr, Nt)                                       
-    """    
-    fading = np.empty(CSI.shape, dtype=np.complex64)        
-                     
-    for i in range(CSI.shape[0]):                                            
-        CSI_power = (np.linalg.norm(CSI[i, :]))**2 / np.prod(CSI[i, :].shape)
-        fading_std = np.sqrt(K * CSI_power / 2)                              
-        np.random.seed(1)                                                    
-        fading_real = np.random.normal(0, fading_std, CSI[i, :].shape)       
-        np.random.seed(2)                                                    
-        fading_imag = np.random.normal(0, fading_std, CSI[i, :].shape)       
-        fading[i, :] = fading_real + 1j * fading_imag                        
-                                                                                
-    CSI_fading = CSI + fading                                                
-    return CSI_fading     
+def add_fading(CSI, K, seed=config.RANDOM_SEED):
+    """Add independent complex Gaussian scattering with per-user power ratio K.
+
+    CSI has shape (N, Nc, Nr, Nt). The expected scattering power for each
+    user is K times that user's mean channel power. A fixed seed makes the
+    result reproducible without resetting NumPy's global random state.
+    """
+    if K < 0:
+        raise ValueError("K must be non-negative")
+    if K == 0:
+        return CSI.copy()
+
+    rng = np.random.default_rng(seed)
+    user_power = np.mean(np.abs(CSI) ** 2, axis=(1, 2, 3))
+    fading = np.empty_like(CSI)
+    for i, power in enumerate(user_power):
+        std = np.sqrt(K * power / 2)
+        real = rng.normal(0, std, CSI[i].shape)
+        imag = rng.normal(0, std, CSI[i].shape)
+        fading[i] = real + 1j * imag
+
+    return CSI + fading
 
 def add_noise(CSI, SNR):                                                     
     """                                                                      

@@ -10,6 +10,7 @@ This directory manages the MIMO channel state matrices, positioning vectors, and
 data/
 ├── sydney/                  # DeepMIMO v4 Sydney CBD scenario (city_32_sydney_3p5)
 │   ├── CSI.npy              # Complex channel tensor (27805, 12, 1, 32)
+│   ├── grid.json            # Frequency grid and channel normalization metadata
 │   ├── UEloc.npy            # User equipment 2D (x, y) coordinates (27805, 2)
 │   ├── BSloc.npy            # Base station 2D (x, y) coordinates (1, 2)
 │   ├── LoS.npy              # Line-of-sight binary labels: 1=LoS, 0=NLoS (27805,)
@@ -58,6 +59,14 @@ All simulation datasets adhere to a unified array signature across all models:
    python data/dataset.py
    ```
    This synthesizes the OFDM channel matrices and populates `data/sydney/`.
+   The default Sydney dataset uses 12 adjacent subcarriers spaced by 15 kHz.
+   `grid.json` records their frequency offsets, the carrier frequency, the raw
+   scenario bandwidth, and the channel normalization factor. It is metadata,
+   not another channel array.
+
+   `data/raw/` and `data/sydney/` are ignored by Git because they contain the
+   downloaded scenario and generated arrays. A GitHub clone needs the raw
+   scenario downloaded separately before this command can recreate `CSI.npy`.
 
 ### 2. Importing Any External Simulation (e.g. O1, O2, Tokyo)
 Use the automated import script [`data/import_sim.py`](file:///Users/jamesli/Desktop/UNSW/Year%203/Taste%20of%20Research/repos/sydney_test/data/import_sim.py):

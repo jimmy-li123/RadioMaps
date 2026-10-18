@@ -4,11 +4,13 @@
 __pycache__/
 *.pyc
 *.pyo
+.DS_Store
 
 # Virtual Environments
 venv/
 env/
 .venv/
+.venv-sionna/
 
 # Large dataset caches & saved checkpoints
 data/raw/
@@ -26,6 +28,9 @@ saved_models/
 
 Gemini.md
 TODO.md
+questions.md
+research_notes/
 
 # results
 outputs/
+archive/

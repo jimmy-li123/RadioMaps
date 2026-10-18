@@ -12,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import config
 from utils.metrics import *
+from utils.data_helpers import subcarrier_frequency_offsets
 
 # parameters
 def main():
@@ -28,19 +29,16 @@ def main():
 
     # Process data
     UEloc, CSI = eliminate_block(UEloc, CSI)
-    CSI = CSI / np.max(np.abs(CSI))
     CSI_fading = add_fading(CSI, fading_ratio)
 
-    # Divide train and test set
-    x_train, x_test, y_train, y_test, LoS_train, LoS_test = train_test_split(
-        UEloc, CSI_fading, LoS, 
-        test_size=config.TEST_SIZE, 
-        random_state=config.RANDOM_SEED
-    ) # Set rng seed as 1
-    N_test = x_test.shape[0]
+    # Use the same 1,000-user training pool and held-out users as the other methods.
+    train_idx, _, test_idx = split_indices(len(UEloc), n_train=args.n_train)
+    x_test = UEloc[test_idx]
+    y_test = CSI_fading[test_idx]
+    LoS_test = LoS[test_idx]
 
-    # Add position error to test to make it more realistic
-    x_test = add_error(x_test, loc_std)
+    # Add position error before splitting test
+    x_test = add_error(UEloc, loc_std)[test_idx]
 
     # Calculate AoD based on locations
     # Doesn't pull from precalculated values
@@ -48,8 +46,8 @@ def main():
 
     # Calculate transmit precoding vector - vectorised (N_test, Nc, Nt, 1)
     sin_AoD = np.sin(AoD)[:, None, None, None]
-    j = np.arange(Nc)
-    lamda = c / (f + j * B / Nc)[None, :, None, None]
+    frequency_offsets = subcarrier_frequency_offsets(args.dataset)
+    lamda = c / (f + frequency_offsets)[None, :, None, None]
     k = np.arange(Nt)[None, None, :, None]
     phase = -2 * np.pi * k * d * sin_AoD / lamda  # Transmit array steering phase
 
@@ -59,7 +57,8 @@ def main():
     V_GBM = normalise_V(V_GBM)
 
     # Noise
-    power = (np.linalg.norm(CSI_fading))**2/np.prod(CSI_fading.shape)
+    CSI_train = CSI_fading[train_idx]
+    power = (np.linalg.norm(CSI_train))**2/np.prod(CSI_train.shape)
     noise = power / (10**(SNR/10))
 
     # Calculate SE and optimum of GBM
@@ -84,7 +83,10 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-# GBM2opt: 91.612 %
-# GBM LoS: 95.472 %
-# GBM NLoS: 31.746 %
+    
+"""
+=== GBM Baseline (sydney) ===
+GBM2opt:  91.677 %
+GBM LoS:  95.61 %
+GBM NLoS: 31.51 %
+"""

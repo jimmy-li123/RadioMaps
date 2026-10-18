@@ -1,11 +1,24 @@
 # Helper functions for training scripts
 
 from pathlib import Path
+import json
 import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 
 import config
+
+
+def subcarrier_frequency_offsets(dataset_name=None):
+    """Read a dataset's baseband frequency offsets from its grid metadata."""
+    grid_path = config.get_dataset_dir(dataset_name) / "grid.json"
+    if not grid_path.exists():
+        # Older datasets did not save a grid; retain their original convention.
+        return np.arange(config.NC) * (config.B / config.NC)
+    offsets = np.asarray(json.loads(grid_path.read_text())["subcarrier_offsets_hz"], dtype=float)
+    if offsets.shape != (config.NC,) or not np.all(np.isfinite(offsets)):
+        raise ValueError(f"Invalid subcarrier offsets in {grid_path}")
+    return offsets
 
 # =====================================================================
 # Data and Feature Processing
@@ -61,7 +74,7 @@ def prepare_loc_features(UEloc: np.ndarray,
         UEloc: (N, 2) raw user coordinates.
         loc_std: GPS noise standard deviation in meters.
     Returns:
-        loc_norm: (N, 2) normalized noisy coordinates for RadioMapNet.
+        loc_norm: (N, 2) normalised noisy coordinates for RadioMapNet.
     """
     from utils.metrics import add_error, normalise_loc
     UEloc_error = add_error(UEloc, loc_std)
@@ -88,6 +101,59 @@ def mask_pilots(CSI_pilot: np.ndarray, eta: int = config.DEFAULT_ETA) -> np.ndar
         raise ValueError(f"Invalid pilot ratio eta={eta}. Must be in [100, 75, 50, 25].")
     return masked
 
+def pilot_cell_indices(eta: int = config.DEFAULT_ETA):
+    """Map two active antennas to each pilot resource cell.
+
+    This is the paper's *ideal recovered-channel* abstraction: orthogonal-code
+    transmission and recovery are not simulated. At eta=50%, every active
+    antenna keeps its old subcarrier, so saved static model inputs are valid.
+    """
+    if config.NT != 32 or config.NC < 12 or config.NS < 12:
+        raise ValueError("The Sydney pilot pattern requires 32 antennas, 12 subcarriers, and 12 symbols")
+    if eta not in config.PILOT_SYMBOLS_BY_DENSITY:
+        raise ValueError(f"Unsupported pilot density: {eta}")
+    antenna = np.arange(config.NT)
+    pilot_subcarriers = np.array([2, 3, 4, 5, 8, 9, 10, 11])
+    subcarrier = pilot_subcarriers[antenna // 4].copy()
+    symbol = np.zeros(config.NT, dtype=int)
+    active = mask_pilots(
+        np.ones((1, config.NT), dtype=np.complex64), eta
+    )[0] != 0
+
+    # First form pairs within each legacy subcarrier group. If a group has an
+    # odd active count (eta=25/75), pair its leftover with the next leftover.
+    # For eta=50/100 all pairs stay within one old subcarrier, so their static
+    # feature values and the corresponding saved checkpoints remain unchanged.
+    rounds = []
+    leftovers = []
+    for group in range(len(pilot_subcarriers)):
+        members = antenna[active & (antenna // 4 == group)]
+        for pair_number in range(len(members) // 2):
+            while len(rounds) <= pair_number:
+                rounds.append([])
+            rounds[pair_number].append(tuple(members[2 * pair_number:2 * pair_number + 2]))
+        if len(members) % 2:
+            leftovers.append(int(members[-1]))
+    pairs = [pair for one_round in rounds for pair in one_round]
+    if len(leftovers) % 2:
+        raise AssertionError("Active antennas cannot be paired")
+    pairs.extend(zip(leftovers[::2], leftovers[1::2]))
+    pilot_symbols = config.PILOT_SYMBOLS_BY_DENSITY[eta]
+    if len(pairs) != 4 * len(pilot_symbols):
+        raise AssertionError("Expected four shared resource cells per pilot symbol")
+    for cell_index, pair in enumerate(pairs):
+        cell_subcarrier = subcarrier[pair[0]]
+        cell_symbol = pilot_symbols[cell_index // 4]
+        subcarrier[list(pair)] = cell_subcarrier
+        symbol[list(pair)] = cell_symbol
+
+    cells = np.stack((subcarrier[active], symbol[active]), axis=1)
+    _, counts = np.unique(cells, axis=0, return_counts=True)
+    if len(counts) != len(pairs) or not np.all(counts == config.PILOT_ANTENNAS_PER_CELL):
+        raise AssertionError("Every occupied pilot cell must contain exactly two active antennas")
+
+    return antenna, subcarrier, symbol, active
+
 
 def prepare_pilot_features(CSI_fading: np.ndarray,
                            snr: float = config.DEFAULT_SNR,
@@ -97,8 +163,9 @@ def prepare_pilot_features(CSI_fading: np.ndarray,
                            Nt: int = config.NT,
                            return_raw_pilots: bool = False):
     """
-    Simulates 3GPP pilot measurement across OFDM resource blocks, applies pilot masking,
+    Samples the static channel at the selected pilot cells, applies pilot masking,
     normalizes by Frobenius norm, and formats real/imaginary channels for ReducedPilotNet.
+    The channel is constant across symbols at this stage of the experiment.
 
     Input:
         CSI_fading: (N, Nc, 1, Nt) fading channel matrix.
@@ -111,24 +178,22 @@ def prepare_pilot_features(CSI_fading: np.ndarray,
         pilot_comp: (N, Nc, Nt, 2) float32 tensor for ReducedPilotNet input.
         (Optional) CSI_pilot: (N, Nt) complex masked pilot measurements if return_raw_pilots=True.
     """
-    from utils.metrics import add_noise
-    # Resource block repeated across Ns OFDM symbols: (N, Nc, Ns, Nt)
-    CSI_RB = np.repeat(CSI_fading, Ns, axis=2)
-    CSI_noise_RB = add_noise(CSI_RB, snr)
+    # Ideal orthogonal-code recovery returns one channel estimate per active
+    # antenna even though every two active antennas share a resource cell.
+    ant_idx, sub_idx, sym_idx, _ = pilot_cell_indices(eta)
+    if Nt != config.NT or np.max(sub_idx) >= Nc or np.max(sym_idx) >= Ns:
+        raise ValueError("Pilot coordinates exceed the configured OFDM grid")
 
-    # Active pilot subcarrier and symbol indexing (3GPP standard layout)
-    Nc_pos = np.array([2, 3, 4, 5, 8, 9, 10, 11])
-    ant_idx = np.arange(Nt)
-    j = ant_idx // 4
-    k = ant_idx % 4
-
-    sub_idx = Nc_pos[j]
-    sym_idx = k + 3
-
-    CSI_pilot = CSI_noise_RB[:, sub_idx, sym_idx, ant_idx]
+    CSI_pilot = CSI_fading[:, sub_idx, 0, ant_idx]
+    signal_power = np.mean(np.abs(CSI_fading) ** 2)
+    noise_std = np.sqrt(signal_power / (10 ** (snr / 10)) / 2)
+    rng = np.random.default_rng(config.RANDOM_SEED)
+    CSI_pilot = CSI_pilot + noise_std * (
+        rng.standard_normal(CSI_pilot.shape) + 1j * rng.standard_normal(CSI_pilot.shape)
+    )
     CSI_pilot = mask_pilots(CSI_pilot, eta)
 
-    # Frobenius normalization per user
+    # Frobenius normalisation per user
     norm = np.linalg.norm(CSI_pilot, axis=-1, keepdims=True)
     norm = np.where(norm == 0, 1e-12, norm)
     reduced_pilot = (CSI_pilot / norm)[:, None, :].repeat(Nc, axis=1)
@@ -198,34 +263,38 @@ def generate_svm_labels(rm_se, int_net_se):
 # =====================================================================
 # Model Checkpoint & Weight Management Helpers
 # =====================================================================
-import json
 
-def get_model_paths(model_name: str, dataset: str = "sydney", eta: int = None, n_train: int = None):
+def get_model_paths(model_name: str, dataset: str = "sydney", eta: int = None, n_train: int = config.DEFAULT_N_TRAIN):
     """
     Resolves checkpoint .pth and history .json paths.
     Supports legacy filenames (e.g. RM.pth for RM_sydney.pth, RP_50.pth for RP_sydney_50.pth).
-    When n_train is provided, appends '_n{n_train}' to differentiate models trained on fewer samples.
+    When n_train is provided (> 0), appends '_n{n_train}' to differentiate models trained on fewer samples.
     """
     config.SAVED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    config.OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    history_dir = config.OUTPUTS_DIR / "static" / "training"
+    history_dir.mkdir(parents=True, exist_ok=True)
 
     tag = f"{model_name}_{dataset}"
     if eta is not None:
         tag += f"_{int(eta)}"
-    if n_train is not None:
+    if n_train is not None and n_train > 0:
         tag += f"_n{int(n_train)}"
+    # At 25%/75%, pairing previously unpaired antennas changes some pilot
+    # subcarriers. Never silently load checkpoints trained on the old features.
+    if eta in (25, 75):
+        tag += "_sharedcells"
 
     save_path = config.SAVED_MODELS_DIR / f"{tag}.pth"
-    if n_train is None and not save_path.exists() and dataset == "sydney":
+    if (n_train is None or n_train <= 0) and not save_path.exists() and dataset == "sydney" and eta not in (25, 75):
         legacy_tag = f"{model_name}" if eta is None else f"{model_name}_{int(eta)}"
         legacy_path = config.SAVED_MODELS_DIR / f"{legacy_tag}.pth"
         if legacy_path.exists():
             save_path = legacy_path
 
-    history_path = config.OUTPUTS_DIR / f"{tag}_history.json"
-    if n_train is None and not history_path.exists() and dataset == "sydney":
+    history_path = history_dir / f"{tag}_history.json"
+    if (n_train is None or n_train <= 0) and not history_path.exists() and dataset == "sydney" and eta not in (25, 75):
         legacy_tag = f"{model_name}" if eta is None else f"{model_name}_{int(eta)}"
-        legacy_hist = config.OUTPUTS_DIR / f"{legacy_tag}_history.json"
+        legacy_hist = history_dir / f"{legacy_tag}_history.json"
         if legacy_hist.exists():
             history_path = legacy_hist
 
@@ -267,7 +336,7 @@ def load_pretrained_model(model_class,
                           model_name: str,
                           dataset: str = "sydney",
                           eta: int = None,
-                          n_train: int = None,
+                          n_train: int = config.DEFAULT_N_TRAIN,
                           device: str = config.DEVICE,
                           Nc: int = config.NC,
                           Nt: int = config.NT) -> torch.nn.Module:
@@ -277,7 +346,7 @@ def load_pretrained_model(model_class,
     falls back to the full dataset checkpoint if available.
     """
     save_path, _ = get_model_paths(model_name, dataset, eta=eta, n_train=n_train)
-    if not save_path.exists() and n_train is not None:
+    if not save_path.exists() and n_train is not None and n_train > 0:
         fallback_path, _ = get_model_paths(model_name, dataset, eta=eta, n_train=None)
         if fallback_path.exists():
             save_path = fallback_path

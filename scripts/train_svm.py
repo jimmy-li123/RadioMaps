@@ -1,4 +1,4 @@
-# SVM to select RP and RM
+# SVM selects zero-pilot RM or pilot-assisted RM/RP integration.
 # TODO add plot label
 
 import sys
@@ -22,7 +22,7 @@ from models.reduced_pilot import ReducedPilotNet
 from models.integrate import IntegrationNet
 
 def main():
-    parser = get_base_parser(description="Train and evaluate SVM combined RP/RM model")
+    parser = get_base_parser(description="Train and evaluate SVM selection between RM and integration")
     parser.add_argument("--tune", action="store_true", help="Run hyperparameter grid search for SVM.")
     parser.add_argument("--plot", action="store_true", help="Plot spatial decision map.")
     args = parser.parse_args()
@@ -86,8 +86,10 @@ def main():
     # Check if SVM model is already computed
     config.SAVED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
     svm_tag = f"SVM_{dataset}"
-    if args.n_train is not None:
+    if args.n_train is not None and args.n_train > 0:
         svm_tag += f"_n{int(args.n_train)}"
+    if eta in (25, 75):
+        svm_tag += f"_eta{eta}_sharedcells"
     svm_path = config.SAVED_MODELS_DIR / f"{svm_tag}.joblib"
 
     if svm_path.exists() and not args.force_train and not args.tune:
@@ -140,7 +142,7 @@ def main():
     print(f"Radio Map (Net):              {rm2opt:.3f} %")
     print(f"IntegrationNet (Net):         {int2opt:.3f} %")
     print(f"SVM Hybrid (Net):             {svm2opt:.3f} %")
-    print(f"Theoretical Upper (Best):     {best2opt:.3f} %") # Either RP or RM alone
+    print(f"Oracle (Best RM/INT):         {best2opt:.3f} %")
     print("-" * 50)
     print(f"SVM Net LoS:                  {svm2opt_LoS:.3f} %")
     print(f"SVM Net NLoS:                 {svm2opt_NLoS:.3f} %")
@@ -150,11 +152,12 @@ def main():
     # Optional plot
     if args.plot:
         import matplotlib.pyplot as plt
-        config.OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+        plot_dir = config.OUTPUTS_DIR / "static" / "plots"
+        plot_dir.mkdir(parents=True, exist_ok=True)
         plot_tag = f"svm_decisions_{dataset}"
-        if args.n_train is not None:
+        if args.n_train is not None and args.n_train > 0:
             plot_tag += f"_n{int(args.n_train)}"
-        plot_path = config.OUTPUTS_DIR / f"{plot_tag}.png"
+        plot_path = plot_dir / f"{plot_tag}.png"
 
         # Calculate normalized BS coordinates if BSloc is available
         bs_norm_x, bs_norm_y = None, None
@@ -198,7 +201,7 @@ def main():
 
         # Also generate bird's-eye overlay if available
         try:
-            from scripts.plot_birds_eye import plot_sydney_birds_eye, plot_o1_birds_eye
+            from scripts.experiments.plot_birds_eye import plot_sydney_birds_eye, plot_o1_birds_eye
             if dataset == "sydney":
                 plot_sydney_birds_eye(n_train=args.n_train)
             elif dataset == "o1":
@@ -208,3 +211,20 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+"""
+==================================================
+SVM Hybrid Selector Results (SYDNEY @ SNR=15.0dB)
+==================================================
+Classification Accuracy:      87.70%
+Decisions:                    58.3% Radio Map | 41.7% IntegrationNet
+Radio Map (Net):              83.492 %
+IntegrationNet (Net):         89.529 %
+SVM Hybrid (Net):             91.114 %
+Oracle (Best RM/INT):         91.927 %
+--------------------------------------------------
+SVM Net LoS:                  92.937 %
+SVM Net NLoS:                 63.214 %
+Mean SVM SE:                  7.219 bps/Hz
+Optimal SE:                   7.923 bps/Hz
+"""

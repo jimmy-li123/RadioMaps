@@ -4,10 +4,8 @@
 # ! Time and verify Apparently much faster (12x ish) by torch c++ execution and avoids svd
 
 import sys
-import argparse
 from pathlib import Path
 import numpy as np
-import math
 import torch
 import json
 from sklearn.model_selection import train_test_split
@@ -113,13 +111,14 @@ if __name__ == '__main__':
     main()
     
 """
-==================================================                                                                                     
-Radio Map Results (SYDNEY @ SNR=15.0dB, loc_std=1.0m)                                                                                  
-==================================================                                                                                     
-Pilot overhead rho: 0.00% (zero overhead)                                                                                              
-Raw RM SE:    7.229 bps/Hz                                                                                                             
-opt_SE:       7.853 bps/Hz                                                                                                             
-RM2opt (Raw): 92.055 % 
-RM LoS:       93.079 %                                                                                                                 
-RM NLoS:      76.206 %                  
+Using the limited 1000 samples
+==================================================
+Radio Map Results (SYDNEY @ SNR=15.0dB, loc_std=1.0m)
+==================================================
+Pilot overhead rho: 0.00% (zero overhead)
+Raw RM SE:    6.615 bps/Hz
+opt_SE:       7.923 bps/Hz
+RM2opt (Raw): 83.492 %
+RM LoS:       84.845 %
+RM NLoS:      62.790 %            
 """

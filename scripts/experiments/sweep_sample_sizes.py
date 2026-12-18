@@ -32,6 +32,7 @@ from utils.metrics import (
 from utils.data_helpers import (
     split_indices,
     prepare_loc_features,
+    load_loc_bounds,
     prepare_pilot_features,
     prepare_integration_features,
     generate_svm_labels,
@@ -62,7 +63,7 @@ def run_sample_sweep():
     UEloc, CSI = eliminate_block(UEloc, CSI)
     CSI_fading = add_fading(CSI, fading_ratio)
     CSI_noise = add_noise(CSI_fading, snr).astype(np.complex64)
-    x_loc = prepare_loc_features(UEloc, loc_std)
+    x_loc = prepare_loc_features(UEloc, loc_std, bounds=load_loc_bounds(dataset))
     x_pilot = prepare_pilot_features(CSI_fading, snr, eta)
 
     # Fixed test split

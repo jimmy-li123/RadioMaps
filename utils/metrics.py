@@ -173,35 +173,34 @@ def eliminate_block(UEloc, CSI):
     mask = power > 1e-15
     return UEloc[mask], CSI[mask]
 
-def add_error(loc, std):
+def add_error(loc, std, seed=config.RANDOM_SEED):
     """                                                                      
     Adds Gaussian GPS positioning error to user coordinates.                 
+    std is the radial RMS error, so each axis has std/sqrt(2).
                                                                                 
-    input:  loc (N, 2), std: GPS standard deviation                          
+    input:  loc (N, 2), std: GPS standard deviation, seed: noise draw
     output: loc_error (N, 2)                                                 
     """
-    np.random.seed(1) # ? Make variable global
+    np.random.seed(seed) # Default seed 1 reproduces the saved checkpoints
     error = np.random.normal(0, std/np.sqrt(2), loc.shape)
     loc_error = loc + error
     return loc_error
 
-def normalise_loc(loc):
+def normalise_loc(loc, bounds=None):
     """                                                                      
     Normalises user coordinates to [0, 1] range.                             
+    Pass saved bounds so the transform does not depend on the supplied
+    positions or their noise draw; without them, use loc's own min/max.
                                                                                 
-    input:  loc (N, 2)                                                       
+    input:  loc (N, 2), bounds: [[x_min, y_min], [x_max, y_max]] or None
     output: loc_norm (N, 2)                                                  
     """       
-    loc_norm = np.empty(loc.shape)
-    x_max = np.max(loc[:,0])
-    x_min = np.min(loc[:,0])
-    x_len = x_max - x_min
-    loc_norm[:,0] = (loc[:,0] - x_min) / x_len
-    y_max = np.max(loc[:,1])
-    y_min = np.min(loc[:,1])
-    y_len = y_max - y_min
-    loc_norm[:,1] = (loc[:,1] - y_min) / y_len
-    return loc_norm
+    if bounds is None:
+        bounds = np.stack((np.min(loc, axis=0), np.max(loc, axis=0)))
+    bounds = np.asarray(bounds, dtype=float)
+    if bounds.shape != (2, 2):
+        raise ValueError(f"bounds must have shape (2, 2), got {bounds.shape}")
+    return (loc - bounds[0]) / (bounds[1] - bounds[0])
 
 def add_fading(CSI, K, seed=config.RANDOM_SEED):
     """Add independent complex Gaussian scattering with per-user power ratio K.
@@ -274,7 +273,7 @@ def cal_SE(H, V, noise):
     """                                                                   
     HV = np.matmul(H, V)                                                 
     HV_gain = np.matmul(np.transpose(np.conj(HV), (0, 1, 3, 2)), HV)     
-    HV_gain = np.squeeze(np.abs(HV_gain))               # (N, Nc)        
+    HV_gain = np.abs(HV_gain)[:, :, 0, 0]               # (N, Nc), also for N=1
     SNR = HV_gain / noise                                                
     rate = np.log2(1.0 + SNR)                                            
     rate_Nc = np.mean(rate, axis=1)                     # Average over subcarriers                                                                    
@@ -474,6 +473,7 @@ def train_model(model, x_train, y_train, x_val=None, y_val=None, noise=None,
 from utils.data_helpers import (
     split_indices,
     prepare_loc_features,
+    load_loc_bounds,
     mask_pilots,
     prepare_pilot_features,
     prepare_integration_features,

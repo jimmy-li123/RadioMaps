@@ -25,7 +25,7 @@ data/
 │
 ├── raw/                     # Raw DeepMIMO ray-tracing outputs (.mat & .json)
 │   ├── params.json          # Simulation metadata
-│   ├── objects.json         # Building / terrain mesh objects
+│   ├── objects.json         # Legacy scene objects; not a lossless city mesh
 │   └── *.mat                # Ray path power, phase, delay, AoD, positions
 │
 ├── dataset.py               # Preprocessing script: converts data/raw/ -> data/sydney/
@@ -69,7 +69,7 @@ All simulation datasets adhere to a unified array signature across all models:
    scenario downloaded separately before this command can recreate `CSI.npy`.
 
 ### 2. Importing Any External Simulation (e.g. O1, O2, Tokyo)
-Use the automated import script [`data/import_sim.py`](file:///Users/jamesli/Desktop/UNSW/Year%203/Taste%20of%20Research/repos/sydney_test/data/import_sim.py):
+Use the automated import script [data/import_sim.py](import_sim.py):
 ```bash
 python data/import_sim.py --name <sim_name> --source /path/to/source/folder
 ```

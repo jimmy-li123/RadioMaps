@@ -66,19 +66,38 @@ def split_indices(n_samples: int,
     return train_idx, val_idx, test_idx
 
 
+def loc_bounds_path(dataset_name=None) -> Path:
+    """Path of a dataset's frozen coordinate bounds (see scripts/save_loc_bounds.py)."""
+    name = str(dataset_name or config.DEFAULT_DATASET).strip().lower()
+    return config.OUTPUTS_DIR / "splits" / f"{name}_loc_bounds.json"
+
+
+def load_loc_bounds(dataset_name=None) -> np.ndarray:
+    """Load frozen [[x_min, y_min], [x_max, y_max]] bounds for normalise_loc()."""
+    path = loc_bounds_path(dataset_name)
+    if not path.exists():
+        raise FileNotFoundError(f"No saved coordinate bounds at {path}; run scripts/save_loc_bounds.py")
+    saved = json.loads(path.read_text())
+    return np.array([saved["min_xy"], saved["max_xy"]], dtype=float)
+
+
 def prepare_loc_features(UEloc: np.ndarray,
-                         loc_std: float = config.DEFAULT_LOC_STD) -> np.ndarray:
+                         loc_std: float = config.DEFAULT_LOC_STD,
+                         bounds: np.ndarray = None,
+                         seed: int = config.RANDOM_SEED) -> np.ndarray:
     """
     Applies GPS positioning error and normalizes coordinates to [0, 1].
     Input:
         UEloc: (N, 2) raw user coordinates.
         loc_std: GPS noise standard deviation in meters.
+        bounds: frozen normalisation bounds; None uses the noisy positions' min/max.
+        seed: GPS noise draw.
     Returns:
         loc_norm: (N, 2) normalised noisy coordinates for RadioMapNet.
     """
     from utils.metrics import add_error, normalise_loc
-    UEloc_error = add_error(UEloc, loc_std)
-    return normalise_loc(UEloc_error).astype(np.float32)
+    UEloc_error = add_error(UEloc, loc_std, seed=seed)
+    return normalise_loc(UEloc_error, bounds).astype(np.float32)
 
 
 def mask_pilots(CSI_pilot: np.ndarray, eta: int = config.DEFAULT_ETA) -> np.ndarray:

@@ -1,11 +1,13 @@
-# Radio Map Construction for Telecommunications
+# Radio Maps ToR: Mobility-Aware Beamforming
 
-A machine learning framework to reconstruct high-resolution radio environment maps from sparse spatial measurements in sub-6GHz massive MIMO networks.
+A research codebase for location-based beamforming, reduced pilots, and moving-user radio maps in sub-6 GHz MIMO networks.
 
 ## Overview
 Current telecommunication protocols require large, bandwidth-expensive pilot signals to synthesize the Channel State Information (CSI) between the base station and user equipment. As we advance toward 6G infrastructure, environmental spatial awareness via **Radio Maps (RM)** offers a path to near-instantaneous beamforming using user coordinates. 
 
-This project builds upon Yang et al. (2025), *"Radio Map-Based Beamforming Assisted With Reduced Pilots"*, reproducing and evaluating hybrid Radio Map and Reduced Pilot beamforming architectures using PyTorch across both the standard DeepMIMO **O1** scenario and a real-world 3D ray-traced scenario of **Sydney CBD** ([`city_32_sydney_3p5`](https://deepmimo.net/scenarios/v4/city_32_sydney_3p5)).
+This project builds upon Yang et al. (2025), *"Radio Map-Based Beamforming Assisted With Reduced Pilots"*. It reproduces static baselines on DeepMIMO **O1** and **Sydney CBD** ([`city_32_sydney_3p5`](https://deepmimo.net/scenarios/v4/city_32_sydney_3p5)) and is extending the radio-map study to moving users. A separate Sionna RT city dataset is planned for ray tracing at later UE positions; its models and channels must be trained and evaluated separately from Sydney.
+
+Sionna RT's packaged **Munich** scene is the current city candidate; its load, route and channel validation are still open. The packaged scene uses local metre coordinates and does not include a documented GPS origin. For a study using actual latitude/longitude traces, generate a scene with a saved geographic origin and road geometry before mapping GPS to model inputs.
 
 ---
 
@@ -20,7 +22,7 @@ This project builds upon Yang et al. (2025), *"Radio Map-Based Beamforming Assis
 | Receive Antennas (UE) | $N_r$ | 1 | Single antenna mobile equipment |
 | OFDM Subcarriers | $N_c$ | 12 | Standard 12 subcarriers per RB |
 | OFDM Symbols per Slot | $N_s$ | 14 | Standard 3GPP slot duration |
-| Pilot Overhead Ratio | $\rho$ | 4.76% | Paper assumption: 8 shared pilot REs / 168 total REs at $\eta = 50\%$; the code samples 16 distinct cells |
+| Pilot Overhead Ratio | $\rho$ | 4.76% | Paper assumption: 8 shared pilot REs / 168 total REs at $\eta = 50\%$; the current sampler assumes ideal two-antenna recovery per occupied cell |
 | Default SNR | $\text{SNR}$ | 15.0 dB | Sweep: 0 to 30 dB |
 | GPS Positioning Error | $\sigma_{\text{GPS}}$ | 1.0 m | Gaussian noise sweep: 0 to 5 m |
 | Rayleigh Scattering Ratio | $K$ | 0.1 | Fast fading perturbation sweep: 0.0 to 0.2 |
@@ -29,7 +31,7 @@ This project builds upon Yang et al. (2025), *"Radio Map-Based Beamforming Assis
 
 ## Project Structure
 ```
-RadioMaps/
+radio_maps_tor/
     ├── README.md                  # Project overview, workflow, and execution instructions
     ├── requirements.txt           # Python dependencies (PyTorch, NumPy, SciPy, scikit-learn)
     ├── config.py                  # Central configuration (MIMO parameters, paths, training hyperparameters)
@@ -82,8 +84,8 @@ RadioMaps/
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/your-username/sydney_test.git
-   cd sydney_test
+   git clone https://github.com/jimmy-li123/RadioMaps.git radio_maps_tor
+   cd radio_maps_tor
    ```
 
 2. **Create a virtual environment and install dependencies:**
@@ -94,7 +96,7 @@ RadioMaps/
    ```
 
 3. **Set up datasets:**
-   - See [`data/README.md`](file:///Users/jamesli/Desktop/UNSW/Year%203/Taste%20of%20Research/repos/sydney_test/data/README.md) for full instructions.
+   - See [data/README.md](data/README.md) for full instructions.
    - For **Sydney**: place raw scenario files in `data/raw/` and run `python data/dataset.py`.
    - For **O1** (or any extra simulation): run `python data/import_sim.py --name <name> --source <path>`.
    - Verify compatibility:

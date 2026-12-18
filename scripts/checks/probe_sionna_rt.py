@@ -1,8 +1,5 @@
-"""Small Sionna RT feasibility run: retrace a few receiver positions.
-
-Run only after installing sionna-rt in the selected Python environment.
-This is deliberately a geometry/compute probe, not an RM benchmark or a
-replacement for the Wireless InSite/DeepMIMO Sydney channels.
+"""
+Small Sionna RT feasibility run: retrace a few receiver positions.
 """
 
 import argparse
@@ -49,6 +46,11 @@ def scene_and_positions(kind, scene_dir):
         tx = [22.7, 5.6, 10.0]
         positions = [[10.0, 0.0, 1.5], [11.0, 0.0, 1.5], [13.0, 0.0, 1.5]]
         source = "Sionna built-in simple_street_canyon; coordinates for a quick compute test"
+    elif kind == "munich":
+        scene = load_scene(srt.scene.munich)
+        tx = []
+
+        
     else:
         mesh = scene_dir / "sydney_raw.obj"
         metadata = json.loads((scene_dir / "geometry.json").read_text())
@@ -80,7 +82,7 @@ def scene_and_positions(kind, scene_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scene", choices=["street", "sydney"], default="sydney")
+    parser.add_argument("--scene", choices=["street", "sydney", "munich"], default="munich")
     parser.add_argument("--scene-dir", type=Path, default=OUTPUTS_DIR / "sionna/scene")
     parser.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR / "sionna/probe")
     parser.add_argument("--samples-per-src", type=int, default=4096)

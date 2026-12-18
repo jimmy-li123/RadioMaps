@@ -35,7 +35,7 @@ def main():
 
     # Format and add realistic errors
     UEloc, CSI = eliminate_block(UEloc, CSI)
-    loc_norm = prepare_loc_features(UEloc, loc_std)
+    loc_norm = prepare_loc_features(UEloc, loc_std, bounds=load_loc_bounds(args.dataset))
     CSI_fading = add_fading(CSI, fading_ratio)
     CSI_noise = add_noise(CSI_fading, SNR).astype(np.complex64)
 

@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 import config
 from data.dataset import load_mat
 from models.radio_map import RadioMapNet
-from utils.data_helpers import get_model_paths
+from utils.data_helpers import get_model_paths, load_loc_bounds
 from utils.metrics import add_error, cal_opt_SE, cal_SE, load_dataset, normalise_loc, normalise_V
 
 
@@ -43,10 +43,9 @@ def main():
     rng = np.random.default_rng(config.RANDOM_SEED)
     user_ids = np.sort(rng.choice(test_ids, size=args.n_users, replace=False))
 
-    # The checkpoint was trained with full-dataset, per-call normalization.
-    # Keep exactly that legacy coordinate convention for this preview.
+    # Frozen bounds reproduce the checkpoint's legacy coordinate convention.
     noisy_locations = add_error(locations, config.DEFAULT_LOC_STD)
-    rm_inputs = normalise_loc(noisy_locations).astype(np.float32)[user_ids]
+    rm_inputs = normalise_loc(noisy_locations, load_loc_bounds("sydney")).astype(np.float32)[user_ids]
     checkpoint, _ = get_model_paths("RM", "sydney", n_train=config.DEFAULT_N_TRAIN)
     model = RadioMapNet(config.NC, config.NT).to(config.DEVICE)
     model.load_state_dict(torch.load(checkpoint, map_location=config.DEVICE, weights_only=True))

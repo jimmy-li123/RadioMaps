@@ -37,7 +37,7 @@ def main():
     UEloc, CSI = eliminate_block(UEloc, CSI)
     CSI_fading = add_fading(CSI, fading_ratio)
 
-    x_loc = prepare_loc_features(UEloc, loc_std)
+    x_loc = prepare_loc_features(UEloc, loc_std, bounds=load_loc_bounds(dataset))
     x_pilot = prepare_pilot_features(CSI_fading, SNR, eta)
     train_idx, val_idx, test_idx = split_indices(len(UEloc), n_train=args.n_train)
     

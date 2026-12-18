@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 import config
 from data.dataset import load_mat
 from models.radio_map import RadioMapNet
-from utils.data_helpers import get_model_paths
+from utils.data_helpers import get_model_paths, load_loc_bounds
 from utils.metrics import add_error, load_dataset, normalise_loc, normalise_V
 
 
@@ -115,10 +115,10 @@ def main():
     if not np.allclose(stationary_hz[valid], 0, atol=1e-10):
         raise AssertionError("Stationary receivers produced nonzero path Doppler")
 
-    # Use the same legacy input convention as the saved RM checkpoint. The
+    # Frozen bounds reproduce the saved RM checkpoint's input convention. The
     # fixed beam is chosen once from the old noisy position and never updated.
     noisy_locations = add_error(locations, config.DEFAULT_LOC_STD)
-    rm_inputs = normalise_loc(noisy_locations).astype(np.float32)[users]
+    rm_inputs = normalise_loc(noisy_locations, load_loc_bounds("sydney")).astype(np.float32)[users]
     checkpoint, _ = get_model_paths("RM", "sydney", n_train=config.DEFAULT_N_TRAIN)
     model = RadioMapNet(config.NC, config.NT).to(config.DEVICE)
     model.load_state_dict(torch.load(checkpoint, map_location=config.DEVICE, weights_only=True))

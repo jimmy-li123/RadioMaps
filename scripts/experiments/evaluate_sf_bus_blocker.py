@@ -642,9 +642,80 @@ def animate():
     print(f"Saved 2D bird's-eye animation to {out_gif}", flush=True)
 
 
+def extract_paths(top_k: int = 3):
+    """Trace WITH BUS and save the top-K strongest Sionna 3D ray polylines (xy + rel dB power) for web visualisation."""
+    import sionna.rt as srt
+    from sionna.rt import PathSolver, PlanarArray, Receiver, SceneObject, Transmitter, load_scene
+
+    with np.load(OUT / "scenario.npz") as d:
+        ue_xyz = d["ue_xyz"]
+        bus_xyz = d["bus_xyz"]
+        bs_xyz = d["bs_xyz"]
+        yaw = float(d["bus_yaw_rad"])
+
+    scene = load_scene(srt.scene.san_francisco)
+    scene.frequency = 3.5e9
+    scene.tx_array = PlanarArray(num_rows=1, num_cols=1, horizontal_spacing=0.5, vertical_spacing=0.5, pattern="iso", polarization="V")
+    scene.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
+    scene.add(Transmitter(name="bs", position=bs_xyz.tolist(), orientation=[0.0, 0.0, 0.0]))
+    rx = Receiver(name="ue", position=ue_xyz[0].tolist(), orientation=[0.0, 0.0, 0.0])
+    scene.add(rx)
+    for mat in scene.radio_materials.values():
+        mat.scattering_coefficient = 0.2
+    bus_obj = SceneObject(
+        fname=str(OUT / "bus_box.ply"),
+        name="muni_bus",
+        radio_material=scene.radio_materials["metal"],
+        position=[float(bus_xyz[0, 0]), float(bus_xyz[0, 1]), float(bus_xyz[0, 2] + BUS_HGT_M / 2.0)],
+        orientation=[yaw, 0.0, 0.0],
+    )
+    scene.edit(add=[bus_obj])
+    bus_obj = scene.objects["muni_bus"]
+
+    solver = PathSolver(deterministic=True)
+    all_frame_paths = []
+    t0 = perf_counter()
+    for k in range(len(ue_xyz)):
+        rx.position = ue_xyz[k].tolist()
+        bus_obj.position = [float(bus_xyz[k, 0]), float(bus_xyz[k, 1]), float(bus_xyz[k, 2] + BUS_HGT_M / 2.0)]
+        paths = solver(
+            scene, max_depth=5, samples_per_src=10_000_000, max_num_paths_per_src=10_000_000,
+            synthetic_array=True, los=True, specular_reflection=True, diffuse_reflection=True,
+            refraction=False, diffraction=True, edge_diffraction=True, seed=1,
+        )
+        # a_real, a_imag: shape (num_rx, num_rx_ant, num_tx, num_tx_ant, num_paths)
+        a_re, a_im = paths.a
+        amp2 = np.asarray(a_re).reshape(-1) ** 2 + np.asarray(a_im).reshape(-1) ** 2
+        valid = np.asarray(paths.valid).reshape(-1).astype(bool)
+        inter = np.asarray(paths.interactions).reshape(5, -1)  # (max_depth, num_paths)
+        verts = np.asarray(paths.vertices).reshape(5, -1, 3)   # (max_depth, num_paths, 3)
+
+        v_idx = np.flatnonzero(valid & (amp2 > 0))
+        if len(v_idx) == 0:
+            all_frame_paths.append([])
+            continue
+        order = v_idx[np.argsort(amp2[v_idx])[::-1][:top_k]]
+        p_max = float(amp2[order[0]])
+        frame_out = []
+        for idx in order:
+            rel_db = float(10.0 * np.log10(max(amp2[idx], 1e-30) / max(p_max, 1e-30)))
+            pts = [[round(float(bs_xyz[0]), 2), round(float(bs_xyz[1]), 2)]]
+            is_los = True
+            for d_i in range(5):
+                if int(inter[d_i, idx]) != 0:
+                    is_los = False
+                    pts.append([round(float(verts[d_i, idx, 0]), 2), round(float(verts[d_i, idx, 1]), 2)])
+            pts.append([round(float(ue_xyz[k, 0]), 2), round(float(ue_xyz[k, 1]), 2)])
+            frame_out.append(dict(pts=pts, db=round(rel_db, 1), los=is_los))
+        all_frame_paths.append(frame_out)
+
+    (OUT / "top_paths.json").write_text(json.dumps(all_frame_paths, separators=(",", ":")))
+    print(f"Extracted top-{top_k} Sionna 3D ray paths for {len(ue_xyz)} frames in {perf_counter()-t0:.1f}s -> {OUT / 'top_paths.json'}", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["prepare", "trace", "evaluate", "animate", "all"], default="all", nargs="?")
+    parser.add_argument("stage", choices=["prepare", "trace", "evaluate", "animate", "paths", "all"], default="all", nargs="?")
     args = parser.parse_args()
     if args.stage in ("prepare", "all"):
         prepare()
@@ -654,3 +725,5 @@ if __name__ == "__main__":
         evaluate()
     if args.stage in ("animate", "all"):
         animate()
+    if args.stage == "paths":
+        extract_paths()

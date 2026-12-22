@@ -30,7 +30,7 @@ import config
 from data.dataset import load_mat
 from models.radio_map import RadioMapNet
 from models.reduced_pilot import ReducedPilotNet
-from scripts.evaluate_static_baselines import load_checkpoint, predict_beams
+from scripts.sydney.evaluate_static_baselines import load_checkpoint, predict_beams
 from scripts.experiments.evaluate_rp_fixed_pilots_mobility import make_pilot_features
 from utils.data_helpers import load_loc_bounds, pilot_cell_indices
 from utils.metrics import add_error, cal_opt_SE, cal_SE, load_dataset, normalise_loc

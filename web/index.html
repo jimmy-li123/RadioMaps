@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>San Francisco 3D Radio-Map &amp; MGAP Beamforming Explorer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <h1>San Francisco 3D Radio-Map &amp; MGAP Beamforming Explorer</h1>
+        <span class="subtitle">3.5 GHz · 32-element ULA · Sionna RT 2.2.0</span>
+      </div>
+      <div class="topbar-actions">
+        <a class="btn-ghost btn-link" href="https://github.com/jimmy-li123/RadioMaps" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <button id="theme-btn" class="btn-ghost" title="Toggle light / dark theme">Dark mode</button>
+      </div>
+    </div>
+    <nav id="exp-tabs" class="exp-tabs" aria-label="Experiment selector"></nav>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Panel: Interactive SF Map -->
+    <section class="card map-card">
+      <div class="card-header">
+        <div class="map-meta">
+          <span id="map-title" class="card-title">Loading…</span>
+          <span id="map-sub" class="card-sub"></span>
+        </div>
+        <div id="mgap-badge" class="mgap-badge hidden"></div>
+      </div>
+
+      <div class="map-stage" id="map-stage">
+        <canvas id="map-canvas"></canvas>
+        <div class="map-legend" id="map-legend"></div>
+        <div class="map-coords" id="map-coords">Hover map for coordinates</div>
+        <div class="map-tools">
+          <button id="btn-reset-view" class="btn-sm">Reset View</button>
+          <button id="btn-random" class="btn-sm btn-accent">Random</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="split-handle" class="split-handle" title="Drag to resize panels"></div>
+
+    <!-- Right Panel: Bar Chart + Pill Controls -->
+    <section class="right-col">
+      <div class="card chart-card">
+        <div class="card-header">
+          <div>
+            <div id="chart-title" class="card-title">Method Comparison</div>
+            <div id="chart-sub" class="card-sub"></div>
+          </div>
+          <div class="chart-header-right">
+            <div class="chart-toggles">
+              <div class="seg-toggle" role="group" aria-label="Chart scope">
+                <button id="btn-scope-single" class="seg-btn active">This Sample</button>
+                <button id="btn-scope-avg" class="seg-btn">Dataset Avg</button>
+              </div>
+              <div class="seg-toggle" role="group" aria-label="Chart units">
+                <button id="btn-unit-pct" class="seg-btn active">% Oracle</button>
+                <button id="btn-unit-bps" class="seg-btn">bps/Hz</button>
+              </div>
+            </div>
+            <div class="color-key" aria-label="Bar colour key">
+              <span class="key-item"><i class="dot c-stale"></i>Stale / Base</span>
+              <span class="key-item"><i class="dot c-map"></i>Map / Hybrid</span>
+              <span class="key-item"><i class="dot c-mgap"></i>MGAP</span>
+              <span class="key-item"><i class="dot c-pilot"></i>Pilots</span>
+            </div>
+          </div>
+        </div>
+        <div class="chart-stage">
+          <canvas id="chart-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="card controls-card">
+        <div class="controls-grid">
+          <div class="ctrl-row" id="row-speed">
+            <span class="ctrl-label">Speed</span>
+            <div class="speed-row-wrap">
+              <div id="pills-speed" class="pill-group"></div>
+              <div class="seg-toggle" role="group" aria-label="Speed units">
+                <button id="btn-sp-ms" class="seg-btn active">m/s</button>
+                <button id="btn-sp-kph" class="seg-btn">km/h</button>
+                <button id="btn-sp-mph" class="seg-btn">mph</button>
+              </div>
+            </div>
+          </div>
+          <div class="ctrl-row" id="row-age">
+            <span class="ctrl-label">Report Age</span>
+            <div id="pills-age" class="pill-group"></div>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Visibility</span>
+            <div id="pills-los" class="pill-group"></div>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Display</span>
+            <div class="toggles">
+              <label class="toggle"><input type="checkbox" id="chk-train" checked /><span>Training dots</span></label>
+              <label class="toggle"><input type="checkbox" id="chk-beam" checked /><span>Beam cone</span></label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Playback & Scrubber Bar -->
+  <footer class="scrubber-bar">
+    <div class="play-controls">
+      <button id="btn-prev" class="btn-sm" title="Previous (Left Arrow)">◀</button>
+      <button id="btn-play" class="btn-play">▶ Play</button>
+      <button id="btn-next" class="btn-sm" title="Next (Right Arrow)">▶</button>
+      <button id="btn-speed-mult" class="btn-sm" title="Playback speed">1×</button>
+    </div>
+    <span id="slider-label" class="slider-label">Trial</span>
+    <input id="frame-slider" type="range" min="0" max="0" value="0" step="1" />
+    <div class="idx-jump">
+      <input id="input-idx" type="number" min="1" max="1" value="1" aria-label="Jump to sample number" />
+      <span id="slider-total" class="slider-total">/ 0</span>
+    </div>
+  </footer>
+
+  <!-- Floating tooltip for Experiment Tab hover -->
+  <div id="tab-tooltip" class="tab-tooltip hidden" role="tooltip"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

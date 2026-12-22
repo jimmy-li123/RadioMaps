@@ -201,7 +201,7 @@ def main():
 
         # Also generate bird's-eye overlay if available
         try:
-            from scripts.experiments.plot_birds_eye import plot_sydney_birds_eye, plot_o1_birds_eye
+            from scripts.sydney.plot_birds_eye import plot_sydney_birds_eye, plot_o1_birds_eye
             if dataset == "sydney":
                 plot_sydney_birds_eye(n_train=args.n_train)
             elif dataset == "o1":

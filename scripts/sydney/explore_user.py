@@ -34,7 +34,7 @@ if str(ROOT) not in sys.path:
 
 import config
 from models.radio_map import RadioMapNet
-from scripts.evaluate_static_baselines import geometry_beams, load_checkpoint, make_ckm_beams, predict_beams
+from scripts.sydney.evaluate_static_baselines import geometry_beams, load_checkpoint, make_ckm_beams, predict_beams
 from utils.data_helpers import load_loc_bounds, split_indices, subcarrier_frequency_offsets
 from utils.metrics import cal_opt_SE, cal_SE, load_dataset, normalise_loc
 from utils.tracking import kalman_cv, path_on_grid, predict_position

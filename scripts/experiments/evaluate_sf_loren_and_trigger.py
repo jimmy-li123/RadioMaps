@@ -199,6 +199,56 @@ class StreetGraphMatcher:
                 kept.append(pt)
         return np.array(kept, dtype=float)
 
+    def primary_continuation(self, xy, unit_dir, dist_m):
+        """Follow the curved OSM street graph for dist_m taking the straightest legal continuation."""
+        near = self.mid_tree.query_ball_point(xy, r=35.0)
+        if not near:
+            near = [int(self.mid_tree.query(xy)[1])]
+        near = np.array(near, dtype=int)
+        dots = self.seg_u[near] @ unit_dir
+        aligned = near[dots > 0.25]
+        pool = aligned if len(aligned) > 0 else near
+
+        rel = xy[None, :] - self.seg_start[pool]
+        t = np.clip(np.sum(rel * self.seg_u[pool], axis=-1) / self.seg_len[pool], 0.0, 1.0)
+        proj = self.seg_start[pool] + (t * self.seg_len[pool])[:, None] * self.seg_u[pool]
+        best_i = int(np.argmin(np.sum((xy[None, :] - proj) ** 2, axis=-1)))
+        e_idx = pool[best_i]
+
+        prev_n = int(self.seg_a[e_idx])
+        cur_n = int(self.seg_b[e_idx])
+        cur_p = proj[best_i]
+        cur_u = self.seg_u[e_idx]
+        rem = float(self.seg_len[e_idx] * (1.0 - t[best_i]))
+
+        if dist_m <= rem + 1e-9:
+            return cur_p + dist_m * cur_u
+
+        d_so_far = rem
+        cur_p = self.nodes[cur_n]
+        for _ in range(40):
+            out = [nb for nb, _ in self.edges.get(cur_n, []) if nb != prev_n]
+            if not out:
+                return cur_p + (dist_m - d_so_far) * cur_u
+            best_nb, best_u, best_L, best_dot = None, None, 0.0, -2.0
+            for nb in out:
+                vec = self.nodes[nb] - cur_p
+                L = float(np.linalg.norm(vec))
+                if L < 1e-6:
+                    continue
+                u = vec / L
+                dot = float(u @ cur_u)
+                if dot > best_dot:
+                    best_nb, best_u, best_L, best_dot = nb, u, L, dot
+            if best_nb is None:
+                return cur_p + (dist_m - d_so_far) * cur_u
+            if d_so_far + best_L >= dist_m - 1e-9:
+                return cur_p + (dist_m - d_so_far) * best_u
+            d_so_far += best_L
+            prev_n, cur_n = cur_n, best_nb
+            cur_p, cur_u = self.nodes[best_nb], best_u
+        return cur_p + max(0.0, dist_m - d_so_far) * cur_u
+
 
 def beam_overlap(v_a, v_b):
     """Mean across subcarriers of squared inner product |<v_a, v_b>|^2 in [0, 1]."""

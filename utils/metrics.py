@@ -243,22 +243,17 @@ def add_noise(CSI, SNR):
     return CSI_noise                                                         
                                                                                 
                                                                                 
-def normalise_V(V):                                                          
-    """                                                                      
-    Normalises beamforming vector to meet unit power constraint: V / sqrt(V^H * V).                                                                          
-                                                                                
-    input:  V (N, Nc, Nt, 1) or (N, Nc, Nt)                                  
-    output: V_norm (same shape)                                              
-    """         
-                                                                                                                              
-    if V.ndim == 4 and V.shape[-1] == 1:                                 
-        V_conj_tran = np.transpose(V, (0, 1, 3, 2)).conjugate()          
-        V_power = np.matmul(V_conj_tran, V)                              
-        V_norm = V / np.sqrt(np.real(V_power) + 1e-12)                   
-    else:                                                                
-        power = np.sum(np.abs(V) ** 2, axis=-1, keepdims=True)           
-        V_norm = V / np.sqrt(power + 1e-12)                              
-    return V_norm  
+def normalise_V(V):
+    """
+    Normalises beamforming vector to meet unit power constraint: V / ||V||_2.
+
+    input:  V (N, Nc, Nt, 1) or (N, Nc, Nt)
+    output: V_norm (same shape)
+    """
+    axis = -2 if (V.ndim == 4 and V.shape[-1] == 1) else -1
+    mag = np.linalg.norm(V, axis=axis, keepdims=True)
+    safe_mag = np.where(mag > 0, mag, 1.0)
+    return np.where(mag > 0, V / safe_mag, np.zeros_like(V))
 
 
 # =====================================================================      
@@ -287,8 +282,10 @@ def cal_opt_SE(H, noise):
     output: rate_Nc (N, )
     """   
     H_H = np.transpose(H, (0, 1, 3, 2)).conjugate()
-    H_norm = np.linalg.norm(H, axis = -1, keepdims = True) 
-    V_opt = H_H / (H_norm + 1e-12)
+    H_norm = np.linalg.norm(H, axis=-1, keepdims=True)
+    H_norm_t = np.transpose(H_norm, (0, 1, 3, 2))
+    safe_norm = np.where(H_norm_t > 0, H_norm_t, 1.0)
+    V_opt = np.where(H_norm_t > 0, H_H / safe_norm, np.zeros_like(H_H))
     return cal_SE(H, V_opt, noise)
 
 
@@ -338,9 +335,9 @@ class SELoss(nn.Module):
         # H: (N, Nc, 1, Nt)
         # V: (N, Nc, Nt, 1)
 
-        # Normalising
-        V_power = torch.sum(torch.abs(V)**2, dim=-2, keepdim=True)  # targets Nt
-        V_norm = V / torch.sqrt(V_power + 1e-12)
+        # Normalising (scale-invariant exact L2 norm along antenna axis)
+        V_mag = torch.linalg.vector_norm(V, dim=-2, keepdim=True).clamp_min(1e-12)
+        V_norm = V / V_mag
 
         # Received gain: |H * V_norm|^2
         HV = torch.matmul(H, V_norm)    # (N, Nc, 1, 1)

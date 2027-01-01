@@ -2,20 +2,35 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>San Francisco 3D Radio-Map &amp; MGAP Beamforming Explorer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Interactive 3D Urban Radio-Map &amp; MGAP Beamforming Explorer (San Francisco 3.5/28 GHz &amp; Munich 3.5 GHz, Sionna RT 2.2.0)" />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpolygon points='16,6 25,24 7,24' fill='%23ffffff'/%3E%3Ccircle cx='16' cy='19' r='3' fill='%234f46e5'/%3E%3C/svg%3E" />
+  <title>3D Urban Radio-Map &amp; MGAP Beamforming Explorer</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-row">
-      <div class="brand">
-        <h1>San Francisco 3D Radio-Map &amp; MGAP Beamforming Explorer</h1>
-        <span class="subtitle">3.5 GHz · 32-element ULA · Sionna RT 2.2.0</span>
+      <div class="brand-row">
+        <div class="brand">
+          <h1>3D Urban Radio-Map &amp; MGAP Explorer</h1>
+          <span class="subtitle" id="header-sub">3.5 GHz / 28 GHz · 32-element ULA · Sionna RT 2.2.0</span>
+        </div>
+        <div class="util-actions">
+          <a class="btn-ghost btn-link" href="https://github.com/jimmy-li123/RadioMaps" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <button id="theme-btn" class="btn-ghost" title="Toggle light / dark theme">Dark mode</button>
+        </div>
       </div>
       <div class="topbar-actions">
-        <a class="btn-ghost btn-link" href="https://github.com/jimmy-li123/RadioMaps" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-        <button id="theme-btn" class="btn-ghost" title="Toggle light / dark theme">Dark mode</button>
+        <div class="seg-toggle" id="city-toggle" role="group" aria-label="City scene">
+          <button id="btn-city-sf" class="seg-btn active">San Francisco <span class="city-map-ico" data-city="sf" title="Open San Francisco in Google Maps (or ⌘-click)">↗</span></button>
+          <button id="btn-city-munich" class="seg-btn">Munich <span class="city-map-ico" data-city="munich" title="Open Munich in Google Maps (or ⌘-click)">↗</span></button>
+        </div>
+        <div class="seg-toggle" id="band-toggle" role="group" aria-label="Carrier frequency">
+          <button id="btn-band-3p5" class="seg-btn active">3.5 GHz</button>
+          <button id="btn-band-28" class="seg-btn">28 GHz</button>
+        </div>
       </div>
     </div>
     <nav id="exp-tabs" class="exp-tabs" aria-label="Experiment selector"></nav>
@@ -35,6 +50,7 @@
       <div class="map-stage" id="map-stage">
         <canvas id="map-canvas"></canvas>
         <div class="map-legend" id="map-legend"></div>
+        <div class="sh-inspector hidden" id="sh-inspector"></div>
         <div class="map-coords" id="map-coords">Hover map for coordinates</div>
         <div class="map-tools">
           <button id="btn-reset-view" class="btn-sm">Reset View</button>
@@ -72,6 +88,7 @@
             </div>
           </div>
         </div>
+        <div id="kpi-strip" class="kpi-strip hidden"></div>
         <div class="chart-stage">
           <canvas id="chart-canvas"></canvas>
         </div>
@@ -79,6 +96,66 @@
 
       <div class="card controls-card">
         <div class="controls-grid">
+          <div class="ctrl-row hidden" id="row-sh-scenario">
+            <span class="ctrl-label">Scenario</span>
+            <div id="pills-sh-scenario" class="pill-group"></div>
+          </div>
+          <div class="ctrl-row hidden" id="row-sh-ablation">
+            <span class="ctrl-label">System</span>
+            <div id="pills-sh-ablation" class="pill-group"></div>
+          </div>
+          <div class="ctrl-row hidden" id="row-sh-day">
+            <span class="ctrl-label">Timeline</span>
+            <div class="sh-timeline-wrap">
+              <input type="range" id="sh-timeline-slider" min="0" max="20" value="0" step="1" aria-label="Self-healing pass timeline" />
+              <div id="sh-timeline-ticks" class="sh-timeline-ticks"></div>
+              <div id="sh-timeline-caption" class="sh-timeline-caption"></div>
+            </div>
+          </div>
+          <div class="ctrl-row hidden" id="row-sh-drive">
+            <span class="ctrl-label">Car Drive</span>
+            <div class="sh-drive-wrap">
+              <button type="button" id="btn-sh-drive-prev" class="btn-xs" title="Step car backward">◀</button>
+              <button type="button" id="btn-sh-drive" class="btn-xs">▶ Drive</button>
+              <button type="button" id="btn-sh-drive-next" class="btn-xs" title="Step car forward">▶</button>
+              <button type="button" id="btn-sh-drive-speed" class="btn-xs" title="Car drive speed">1×</button>
+              <input type="range" id="sh-drive-slider" min="0" max="100" value="100" step="1" aria-label="Live car progress along street" />
+              <span id="sh-drive-pct" class="sh-drive-pct">100%</span>
+            </div>
+          </div>
+          <div class="ctrl-row hidden" id="row-sh-display">
+            <span class="ctrl-label">Overlay</span>
+            <div class="toggles">
+              <label class="toggle"><input type="checkbox" id="chk-sh-hits" checked /><span>Pilot hits</span></label>
+              <label class="toggle"><input type="checkbox" id="chk-sh-exam" checked /><span>Held-out exam</span></label>
+              <label class="toggle"><input type="checkbox" id="chk-sh-stencil" checked /><span>3×3 stencil</span></label>
+              <label class="toggle"><input type="checkbox" id="chk-sh-beam" checked /><span>Cell beam</span></label>
+            </div>
+          </div>
+          <div class="ctrl-row hidden" id="row-ood">
+            <span class="ctrl-label">Survey</span>
+            <div id="pills-ood" class="pill-group"></div>
+          </div>
+          <div class="ctrl-row hidden" id="row-upa-array">
+            <span class="ctrl-label">Array</span>
+            <div class="upa-array-wrap">
+              <div id="pills-upa-array" class="pill-group"></div>
+              <button type="button" class="info-tip-btn" aria-label="Pilot overhead scaling note">
+                <span aria-hidden="true">i</span>
+                <span class="info-tip-pop" role="tooltip">
+                  <strong>Pilot scaling note:</strong> Pilot baselines assume orthogonal per-antenna CSI-RS scaling linearly with array size. Real 5G mmWave panels cap CSI-RS at 32 ports and use hybrid analogue phase-shifter sweeping, whose training overhead grows similarly with array size.
+                </span>
+              </button>
+            </div>
+          </div>
+          <div class="ctrl-row hidden" id="row-upa-gps">
+            <span class="ctrl-label">GPS</span>
+            <div id="pills-upa-gps" class="pill-group"></div>
+          </div>
+          <div class="ctrl-row hidden" id="row-drive">
+            <span class="ctrl-label">Drive</span>
+            <div id="pills-drive" class="pill-group"></div>
+          </div>
           <div class="ctrl-row" id="row-speed">
             <span class="ctrl-label">Speed</span>
             <div class="speed-row-wrap">
@@ -94,15 +171,20 @@
             <span class="ctrl-label">Report Age</span>
             <div id="pills-age" class="pill-group"></div>
           </div>
-          <div class="ctrl-row">
+          <div class="ctrl-row" id="row-los">
             <span class="ctrl-label">Visibility</span>
             <div id="pills-los" class="pill-group"></div>
           </div>
-          <div class="ctrl-row">
+          <div class="ctrl-row" id="row-display">
             <span class="ctrl-label">Display</span>
             <div class="toggles">
               <label class="toggle"><input type="checkbox" id="chk-train" checked /><span>Training dots</span></label>
               <label class="toggle"><input type="checkbox" id="chk-beam" checked /><span>Beam cone</span></label>
+              <label class="toggle" id="lbl-rays"><input type="checkbox" id="chk-rays" checked /><span>Sionna rays</span></label>
+              <span class="ray-slider-wrap" id="ray-slider-wrap">
+                <input type="range" id="ray-count" min="1" max="3" value="3" step="1" aria-label="Number of Sionna rays" />
+                <span id="ray-count-lbl">Top 3</span>
+              </span>
             </div>
           </div>
         </div>

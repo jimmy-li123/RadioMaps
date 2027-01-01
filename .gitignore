@@ -27,9 +27,11 @@ saved_models/
 .idea/
 
 Gemini.md
+AGENTS.md
 TODO.md
 questions.md
 research_notes/
+docs/
 
 # results
 outputs/

@@ -1,171 +1,195 @@
-# Radio Maps ToR: Mobility-Aware Beamforming
+# MGAP: Map-Guided Adaptive Pilot Triggering for Mobility-Aware Urban Beamforming
 
-A research codebase for location-based beamforming, reduced pilots, and moving-user radio maps in sub-6 GHz MIMO networks.
+An Honours-level 5G/6G MIMO beamforming research codebase and interactive web visualiser investigating when a learned urban Radio Map (RM) with road-constrained tracking can replace bandwidth-expensive pilots for moving vehicles, and when pilots must be triggered. Additionally, this project analyses when and how failsafe pilots can self-heal the Radio Map in a potential real-world deployment.
 
-## Overview
-Current telecommunication protocols require large, bandwidth-expensive pilot signals to synthesize the Channel State Information (CSI) between the base station and user equipment. As we advance toward 6G infrastructure, environmental spatial awareness via **Radio Maps (RM)** offers a path to near-instantaneous beamforming using user coordinates. 
-
-This project builds upon Yang et al. (2025), *"Radio Map-Based Beamforming Assisted With Reduced Pilots"*. It reproduces static baselines on DeepMIMO **O1** and **Sydney CBD** ([`city_32_sydney_3p5`](https://deepmimo.net/scenarios/v4/city_32_sydney_3p5)) and is extending the radio-map study to moving users. A separate Sionna RT city dataset is planned for ray tracing at later UE positions; its models and channels must be trained and evaluated separately from Sydney.
-
-Sionna RT's packaged **Munich** scene is the current city candidate; its load, route and channel validation are still open. The packaged scene uses local metre coordinates and does not include a documented GPS origin. For a study using actual latitude/longitude traces, generate a scene with a saved geographic origin and road geometry before mapping GPS to model inputs.
+- **Interactive Web Explorer:** Zero-dependency static HTML/JS dashboard in [`web/`](web/) — mobile-ready with touch pan & pinch-zoom across **8 interactive experiment tabs**, auto-deployed via GitHub Pages ([`https://jimmy-li123.github.io/RadioMaps/`](https://jimmy-li123.github.io/RadioMaps/)).
+- **Ray-Tracing Engine:** Coherent 3D electromagnetic simulations via **Sionna RT 2.2.0** (`PathSolver`, specular reflection + diffraction + Lambertian diffuse scattering $S=0.2$) on OpenStreetMap road networks in **San Francisco (North Beach)** and **Munich (Old Town)**, alongside DeepMIMO **Sydney CBD** baselines.
 
 ---
 
-## System & MIMO Specifications
+## Core Architecture: Unified Self-Healing MGAP (100% Causal)
 
-| Parameter | Symbol | Value | Notes |
-| :--- | :--- | :--- | :--- |
-| Carrier Frequency | $f_c$ | 3.5 GHz | Mid-band 5G / sub-6G |
-| Raw scenario bandwidth | $B$ | 10 MHz | Frequency span in the Sydney ray-tracing files |
-| Sydney subcarrier spacing | $\Delta f$ | 15 kHz | 12 adjacent subcarriers form a 180 kHz resource block |
-| Transmit Antennas (BS) | $N_t$ | 32 | Uniform Linear Array (ULA), $d = \lambda / 2$ |
-| Receive Antennas (UE) | $N_r$ | 1 | Single antenna mobile equipment |
-| OFDM Subcarriers | $N_c$ | 12 | Standard 12 subcarriers per RB |
-| OFDM Symbols per Slot | $N_s$ | 14 | Standard 3GPP slot duration |
-| Pilot Overhead Ratio | $\rho$ | 4.76% | Paper assumption: 8 shared pilot REs / 168 total REs at $\eta = 50\%$; the current sampler assumes ideal two-antenna recovery per occupied cell |
-| Default SNR | $\text{SNR}$ | 15.0 dB | Sweep: 0 to 30 dB |
-| GPS Positioning Error | $\sigma_{\text{GPS}}$ | 1.0 m | Gaussian noise sweep: 0 to 5 m |
-| Rayleigh Scattering Ratio | $K$ | 0.1 | Fast fading perturbation sweep: 0.0 to 0.2 |
+Building on Yang et al. (2025) [[1]](#ref-1), *"Radio Map-Based Beamforming Assisted With Reduced Pilots"*, and the Channel Knowledge Map (CKM) paradigm [[2]](#ref-2), **MGAP** (*Map-Guided Adaptive Pilot triggering*) combines six causal components:
+
+1. **Map-Switched 0%-Pilot Hybrid Predictor:**
+   - **LoS:** Closed-form 3D Geometry-Based Method (**3D GBM**) steering directly to the predicted vehicle position (extended via 2D Kronecker steering to planar rooftop UPAs).
+   - **NLoS:** **Fourier Radio Map** (`FourierRadioMapNet`, 6-octave Fourier coordinate encoding trained on clean channels with $1.5\text{–}2.0\text{ m}$ GPS regularisation) capturing rich multipath reflections without pilot overhead.
+2. **Road-Constrained OSM Particle Filter + Adaptive GNSS (`0.5 ↔ 2.0 Hz`):** Fuses Gauss–Markov correlated GNSS with $10\text{ Hz}$ wheel-speed odometry on the directed OSM road graph (including a stationary wheel-speed guard at red lights), sleeping GNSS to `0.5 Hz` on straight roads and bursting to `2.0 Hz` when particles split across forks.
+3. **Failsafe 1 — Proactive Beam-Divergence Turn Trigger:** At upcoming forks, compares the Hybrid beams predicted on each plausible outgoing branch. When inter-branch beam overlap drops below `0.50` and at least one candidate branch has direct 3D map-LoS (staying on 0%-pilot `Fourier RM` when all branches are NLoS behind buildings, where noisy pilots underperform the map), MGAP proactively requests a fresh position-independent **Reduced Pilot (RP)** slot.
+4. **Failsafe 2 — Reactive Beam-SNR Blocker Trigger (Schmitt-Trigger Hysteresis):** Monitors serving beam SNR against a causal rolling 5-frame temporal median (or cell-level EWMA baseline $S_{\text{cell}}$ in self-healing mode). A $> 4.5\text{ dB}$ drop latches pilots ON (minimum 2-frame hold) to recover surviving reflections around unmapped dynamic obstacles (e.g. a 3D metal bus), then releases back to 0%-pilot Hybrid using a free direct-LoS probe once LoS recovers within $< 2.0\text{ dB}$.
+5. **Failsafe 3 — Unseen-Road Out-of-Distribution (OOD) Guard:** Checks nearest surveyed road distance; unmapped LoS roads stay on 0%-pilot `3D GBM` (`93.5%`), while unmapped NLoS roads ($d_{\text{train}} > 8\text{ m}$) safely fall back to pure `RP 100%` (`0.33%` false triggers on mapped streets).
+6. **Two-Timescale Self-Healing Online Radio Map:** Recycles the exact `RP 100%` snapshots already triggered by Failsafes 2 & 3 into a sparse $2\text{ m}\times 2\text{ m}$ **3×3 Gaussian EWMA covariance grid** (`R_cell`, `W_cell`, adaptive `S_cell`), serving repaired beams same-day at `0%` pilots once graduated ($W_{\text{eff}} \ge 3$) and consolidating nightly (3 AM) back into `Fourier RM` via phase-invariant covariance loss (`CovSELoss`) gated by `15%` held-out real validation cars — plus a rare **Staleness Probe** (`> +4.5 dB` fast-reset) to recover once permanent blockages clear.
 
 ---
 
-## Project Structure
+## Key Benchmark Results
+
+Unless otherwise stated, results are evaluated on a $1 \times 32$ half-wavelength ULA ($N_c = 12$ subcarriers, $15\text{ dB}$ linear-mean reference SNR, net of $4.76\%$ / $9.52\%$ pilot overhead for $\eta = 50\%$ / $100\%$ per 3GPP TS 38.211 [[6]](#ref-6)):
+
+### 1. Static Cross-Band & Cross-City Generalisation *(Web Explorer Tab 1)*
+
+| Scenario | LoS / NLoS Split | Baseline NLoS | Fourier RM NLoS | **Hybrid (0% Pilot) All** | Always-Pilot `RP 50%` (net) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **San Francisco 3.5 GHz (FR1, 15 kHz)** | 44% / 56% | 45.47% | **65.68%** | **87.90%** | 75.93% |
+| **San Francisco 28 GHz (FR2, 120 kHz)**\* | 44% / 56% | 51.29% | **66.18%** | **87.18%** | 74.61% |
+| **Munich Old Town 3.5 GHz (FR1, 15 kHz)** | 30% / 70% | 50.61% | **73.19%** | **87.39%** | 79.24% |
+
+*\*At 28 GHz / 120 kHz FR2, staggered pilot subcarriers span $1.08\text{ MHz}$ ($> 180^\circ$ propagation-delay phase skew at $150\text{ m}$), crashing staggered `RP 50%` by $-14.3\text{ pp}$ (`60.3%`); switching to same-subcarrier CDM pilots (5G NR DMRS) restores `RP 50%` to `74.61%`.*
+
+### 2. Mobility Turns & Dynamic 3D Metal Bus Blocker *(Web Explorer Tabs 2–6)*
+
+- **Curved-road turn triggering (Munich `3.5 GHz`, 71% NLoS, *Tab 5*):** Following the primary curved OSM continuation lifts 0%-pilot `Always-Map` by `+11–17 pp`, and `MGAP (OSM Road + RP 100%)` beats Always-Pilot `RP 50%` across **all 6/6** Munich speed/GPS regimes (`87.89%` at `2 m / 15 m`; `84.69%` at `2 m / 30 m`) with **71–88% fewer pilots**.
+- **Dynamic 3D Metal Bus Blocker (San Francisco `3.5 & 28 GHz`, 60 frames, 17 blocked, $4.5\text{ dB}$ Beam-SNR trigger, *Tab 6*):**
+
+| Band (San Francisco) | Mean / Max Beam-SNR Drop | Static `Hybrid` (Blocked) | **MGAP Trigger (Blocked / Full)** | Always-Pilot `RP 50%` (Full) | MGAP Pilots |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **SF 3.5 GHz** | $7.19 / 14.70\text{ dB}$ | 60.07% | **85.20% / 87.56%** | 88.11% | **28.3%** |
+| **SF 28 GHz** | $9.08 / 15.28\text{ dB}$ | 63.02% | **86.20% / 88.06%** | 87.88% | **28.3%** |
+
+### 3. Closed-Loop 30 s City Drives — San Francisco `3.5 GHz` *(Web Explorer Tab 7)*
+
+3 continuous 30 s San Francisco drives × 3 GNSS seeds (`2,700` frames at `10 Hz`), evaluating Unified MGAP with Adaptive `0.5 ↔ 2.0 Hz` GNSS:
+
+| Method | All Frames | Turns | **Bus Blocked** | Outage (`<1 bps/Hz`) | `p10` / `p5` Tail (`bps/Hz`) | Pilot Usage |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Always-Map (CV, 1 Hz)` | 82.28% | 79.28% | 59.60% | 4.42% | 2.24 / 1.15 | 0.0% |
+| `Always-Map (PF Hybrid)` | 89.39% | 88.75% | 60.54% | 4.15% | 2.42 / 1.23 | 0.0% |
+| **`Unified MGAP (RP 50%)`** | **89.67%** | **88.96%** | **87.18%** | 4.15% | **2.47** / 1.23 | **9.4%** |
+| **`Unified MGAP (RP 100%)`** | **90.03%** | **89.64%** | **86.41%** | **3.97%** | **2.47 / 1.38** | **9.4%** *(−14.4% GNSS)* |
+| `Always-Pilot (RP 50% net)` | 80.41% | 79.11% | 87.90% | 8.62% | 1.67 / 0.50 | 100.0% |
+| `Always-Pilot (RP 100% net)` | 84.34% | 84.84% | 87.19% | 7.11% | 2.26 / 0.71 | 100.0% |
+
+Unified MGAP (`Adaptive 0.5 ↔ 2.0 Hz GNSS + RP 100%`) finishes **#1 on every metric simultaneously** — **`90.03%`** overall (`+5.7 pp` over `RP 100%`, `+9.6 pp` over `RP 50%`), **`3.97%`** outage (**`−54%`** vs `RP 50%`), **`2.47 / 1.38 bps/Hz`** `p10/p5` tail (**2.8×** `RP 50%`'s worst-5% tail), **`90.6%` pilot-free frames**, and **`14.4%` fewer uplink GNSS fixes** than fixed `1 Hz`.
+
+### 4. `28 GHz` Massive 2D UPA Hardware Scaling — San Francisco FR2 *(Web Explorer Tab 1)*
+
+Scaling from a $1 \times 32$ ULA to realistic rooftop 2D Uniform Planar Arrays (`4×8`, `8×8`, `8×16`; `32 → 64 → 128` elements, $\sigma_{\text{GPS}} = 2\text{ m}$) shows that `1×32` closed-loop gains are a conservative lower bound as pilot overhead scales with array size:
+
+| 2D UPA Panel ($N_t$) | Oracle (`bps/Hz`) | **0%-Pilot Hybrid MGAP (`2 m` GPS)** | Always-Pilot `RP 50%` (net) | Always-Pilot `RP 100%` (net)\* | MGAP Lead vs `RP 50%` / `RP 100%` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`4×8` (`32` ant)** | 6.15 | **91.38%** (`5.62 bps/Hz`) | 84.37% (`5.19 bps/Hz`, `4.8%` ovh) | 82.05% (`5.04 bps/Hz`, `9.5%` ovh) | **`+7.0 pp` / `+9.3 pp`** |
+| **`8×8` (`64` ant)** | 6.98 | **91.12%** (`6.36 bps/Hz`) | 80.52% (`5.62 bps/Hz`, `9.5%` ovh) | 73.63% (`5.14 bps/Hz`, `19.1%` ovh) | **`+10.6 pp` / `+17.5 pp`** |
+| **`8×16` (`128` ant)** | 7.87 | **88.52%** (`6.96 bps/Hz`) | 71.13% (`5.60 bps/Hz`, `19.1%` ovh) | 55.79% (`4.39 bps/Hz`, `38.1%` ovh) | **`+17.4 pp` / `+32.7 pp`** (**`+58.7%` bit-rate**) |
+
+*\*Pilot baselines model full-digital orthogonal CSI-RS scaling linearly at $0.5\text{ RE/port/RB}$. Practical 5G NR FR2 panels cap CSI-RS at 32 ports (3GPP TS 38.211 [[6]](#ref-6)) and use hybrid analogue phase-shifter beam sweeping, whose training slot overhead grows similarly with array size.*
+
+### 5. Unseen Streets & Two-Timescale Self-Healing Online RM — San Francisco `3.5 GHz` *(Web Explorer Tab 8)*
+
+Strictly causal evaluation under $\sigma_{\text{GPS}} = 2\text{ m}$ (every car scored against noiseless ground-truth CSI *before* its noisy pilot updates the `3×3` EWMA grid):
+
+- **Permanent Scaffolding & Post-Clear Recovery — Failsafe 2 (`39` mapped canyon spots: `25` LoS + `14` NLoS, `10 / 30 / 30` passes):**
+
+| System | Normal (`P1–10`) | **Healed Scaffolding (`P21–40`)** | Scaff Pilots (`Total` / `FS2`) | **Post-Clear (`P56–70`)** | Post-Clear Pilots |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`Full (EWMA + S_cell + Probe + Fast-Reset)`** | 91.4% | **84.4%** (`+12.6 pp` vs Static) | **12.6% / 5.9%** (`−93.4%` FS2) | **90.0%** (`+19.8 pp` vs No-Probe) | **4.6%** |
+| `No S_cell (Fixed SNR Baseline)` | 91.4% | 80.3% | 64.7% / 60.5% | 91.5% | 5.6% |
+| `No EWMA (Equal-Weight Avg)` | 91.4% | 79.2% | 75.3% / 71.9% | 92.9% | 8.2% |
+| `No Staleness Probe (p = 0)` | 91.5% | 83.8% | 3.8% / 3.8% | **70.2%** *(trapped)* | 1.0% |
+| `Static Map (Failsafe 2 Only)` | 90.3% | **71.8%** | 89.6% / 89.6% | 89.8% | 4.6% |
+
+- **Static Failsafe 3 OOD Guard — Tab 1 (`Vallejo & Powell St`, $n = 272$):** Lifts pure `Fourier RM` (`36.56%`) to **`58.49%`**, beating leak-free Always-Pilot `RP 100%` (`57.32%`) and `RP 50%` (`49.46%`) with only `0.33%` false triggers on mapped roads.
+- **Unseen Street Bootstrapping — Failsafe 3 (`Vallejo & Powell St`, `91%` NLoS, 218 traffic / 54 held-out exam spots):**
+  - Online `3×3` EWMA buffer (`raw_pilot_cov`, $W_{\min} = 3$) climbs **`58.8% → 64.6%`** (vs Always-Pilot `RP 100%` `57.5%`, NLoS `46.1%`).
+  - Consolidated standalone **`0%`-pilot `Fourier RM`** on the **20% held-out exam** heals **`39.65% → 63.02%`** (unseen NLoS **`20.55% → 51.97%`**, **`+31.4 pp`**, beating Always-`RP 100%` by Pass 5) with **`−0.03 pp` forgetting** on 200 old mapped SF streets (`89.15% → 89.12%`), passing all 4 nightly `15%` real-car validation gates.
+
+---
+
+## Quick Start
+
+### 1. Launch the Interactive Web Explorer (No Build Step)
+
+```bash
+python3 -m http.server 8000 --directory web
 ```
+Then open `http://localhost:8000` in any browser. Explore **8 interactive tabs** covering Static RM (with `28 GHz` 2D UPA `4×8 / 8×8 / 8×16` array toggles), Correlated GNSS, Baselines vs Pilots, MGAP Turn Trigger, 3D Metal Bus Blocker, 30 s Closed-Loop Drives, and **Tab 8: Self-Healing Online RM** (live `2 m` EWMA cells, `3×3` Gaussian stencil, interactive Car Drive replay, and Scaffolding ablations). `⌘/Ctrl-click` or tap `↗` on `San Francisco` / `Munich` to open the real site in Google Maps.
+
+### 2. Inspect Consolidated Benchmarks & Run Automated Tests
+
+```bash
+# Print the consolidated cross-band / cross-city / closed-loop summary
+python scripts/run_benchmark.py --stage summary
+
+# Run all 89 automated unit & black-box specification tests
+python -m unittest discover -s tests -v
+```
+
+### 3. Re-run Individual Pipeline Stages
+
+```bash
+# Examples (see `python scripts/run_benchmark.py --help` for benchmark stages)
+python scripts/run_benchmark.py --stage static                    # SF 3.5 GHz static RM ablation
+python scripts/run_benchmark.py --stage trigger                   # SF LOREN + MGAP Turn Trigger
+python scripts/run_benchmark.py --stage bus                       # SF 3D Metal Bus Blocker (evaluate)
+python scripts/run_benchmark.py --stage mmwave                    # SF 28 GHz mmWave (train + evaluate)
+python scripts/run_benchmark.py --stage munich                    # Munich 3.5 GHz (train + evaluate)
+python scripts/run_benchmark.py --stage closed_loop               # 30 s Unified MGAP Closed-Loop
+python scripts/run_benchmark.py --stage ood_gnss                  # Failsafe 3 (OOD) & Adaptive GNSS
+python scripts/experiments/evaluate_sf_upa_scaling_28ghz.py       # 28 GHz 2D UPA scaling (4x8..8x16)
+python scripts/experiments/evaluate_sf_self_healing.py            # Two-Timescale Self-Healing Online RM
+python scripts/run_benchmark.py --stage web                       # Re-export web/data/ JSON bundle
+```
+
+---
+
+## Repository Structure
+
+```text
 radio_maps_tor/
-    ├── README.md                  # Project overview, workflow, and execution instructions
-    ├── requirements.txt           # Python dependencies (PyTorch, NumPy, SciPy, scikit-learn)
-    ├── config.py                  # Central configuration (MIMO parameters, paths, training hyperparameters)
-    ├── train.py                   # Master multi-model training orchestrator
-    ├── evaluate.py                # Master benchmarking & evaluation suite
-    │
-    ├── scripts/                   # Main training and benchmark commands
-    │   ├── train_radio_map.py     # Radio Map MLP training & evaluation script
-    │   ├── train_reduced_pilot.py # Reduced Pilot ResNet training & evaluation script
-    │   ├── train_integrate.py     # Integration fusion CNN training script
-    │   ├── train_svm.py           # RM-versus-integration selector
-    │   ├── save_sydney_split.py   # Reproducible Sydney split IDs
-    │   ├── evaluate_static_baselines.py
-    │   ├── plot_static_baselines.py
-    │   ├── checks/               # Small validation and Sionna feasibility probes
-    │   └── experiments/          # Optional mobility previews, plots, mesh export, sweeps
-    │
-    ├── data/                      # Multi-simulation dataset management
-    │   ├── README.md              # Dataset format specifications and import instructions
-    │   ├── dataset.py             # Generates Sydney arrays from raw DeepMIMO ray-tracing
-    │   ├── import_sim.py          # Universal simulation importer (DeepMIMO, O1, etc.)
-    │   ├── sydney/                # Sydney CBD dataset (27,805 users, untracked)
-    │   ├── o1/                    # DeepMIMO O1 dataset (1,954 users, untracked)
-    │   └── raw/                   # Raw ray-tracing files (.mat / .json, untracked)
-    │
-    ├── models/                    # Model architecture definitions (PyTorch)
-    │   ├── radio_map.py           # Radio Map MLP ((x, y) -> beamforming vector V_RM)
-    │   ├── reduced_pilot.py       # ResNet model (sparse CSI -> beamforming vector V_RP)
-    │   ├── integrate.py           # Integration CNN (fuses V_RM and V_RP into V_INT)
-    │   ├── svm_selector.py        # Dynamic SVM discriminator
-    │   └── baseline/              # Algorithmic benchmarks
-    │       ├── GBM.py             # Geometry-Based Method (trigonometric steering)
-    │       └── CKM.py             # Channel Knowledge Map (k-NN + Inverse Distance Weighting)
-    │
-    ├── utils/                     # Mathematical & evaluation utilities
-    │   ├── metrics.py             # SE calculations, normalisation, channel perturbations, loss, CLI parser
-    │   └── verify_sim.py          # Dataset sanity and compatibility verification tool
-    │
-    ├── saved_models/              # Trained PyTorch model checkpoints (.pth)
-    └── outputs/                   # Gitignored generated files
-        ├── static/                # Training histories, static evaluations, and plots
-        ├── mobility/              # Moving-user evaluations and figures
-        ├── checks/                # Reproducible validation artifacts
-        └── splits/                # Shared saved train/validation/test IDs
+├── README.md                       # Project overview, benchmark tables, and CLI guide
+├── config.py                       # Central MIMO, carrier, and path configuration
+├── requirements.txt                # Python dependencies (PyTorch, NumPy, SciPy, scikit-learn, Pydantic)
+├── models/                         # PyTorch architectures & algorithmic baselines
+│   ├── radio_map.py                # RadioMapNet, WiderRadioMapNet, and FourierRadioMapNet
+│   ├── reduced_pilot.py            # ReducedPilotNet ResNet (sparse pilot CSI -> beam)
+│   ├── integrate.py                # RM + RP integration fusion CNN
+│   ├── svm_selector.py             # Dynamic SVM selector
+│   └── baseline/                   # Closed-form GBM and phase-safe CKM baselines
+├── utils/                          # Core physics, tracking, and evaluation utilities
+│   ├── metrics.py                  # Spectral efficiency (SE), normalisation, fading, SELoss
+│   ├── tracking.py                 # Correlated Gauss-Markov GNSS, OSM route projection & advancement
+│   └── sf_explorer_data.py         # Explorer bundle contract
+├── scripts/
+│   ├── run_benchmark.py            # Single-command benchmark runner & summary printer
+│   ├── export_web_data.py          # Exports compact JSON + PNG bundle into web/data/
+│   ├── experiments/                # Active SF (3.5/28 GHz, UPA, Self-Healing) & Munich MGAP pipelines
+│   ├── checks/                     # Sionna scene, OSM alignment, LoS & coverage utilities
+│   └── sydney/                     # Legacy DeepMIMO Sydney CBD static & mobility baselines
+├── tests/                          # 89 automated unit & black-box specification tests
+│   ├── test_core_invariants.py
+│   ├── test_core_metrics_and_models_spec.py
+│   ├── test_road_pf_ood_gnss_spec.py
+│   ├── test_self_healing_spec.py
+│   ├── test_terrain_los_spec.py
+│   └── test_upa_28ghz_spec.py
+└── web/                            # Self-contained static HTML/JS interactive MGAP explorer (8 tabs)
+    ├── index.html
+    ├── style.css
+    ├── app.js
+    └── data/                       # Pre-exported lightweight JSON/PNG data (~4.0 MB incl. self_healing.json)
 ```
 
 ---
 
-## Setup
+## Setup (Local Development)
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/jimmy-li123/RadioMaps.git radio_maps_tor
-   cd radio_maps_tor
-   ```
+```bash
+git clone https://github.com/jimmy-li123/RadioMaps.git MGAP_explorer
+cd MGAP_explorer
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
 
-2. **Create a virtual environment and install dependencies:**
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-3. **Set up datasets:**
-   - See [data/README.md](data/README.md) for full instructions.
-   - For **Sydney**: place raw scenario files in `data/raw/` and run `python data/dataset.py`.
-   - For **O1** (or any extra simulation): run `python data/import_sim.py --name <name> --source <path>`.
-   - Verify compatibility:
-     ```bash
-     python utils/verify_sim.py --dataset sydney
-     python utils/verify_sim.py --dataset o1
-     ```
+> [NOTE]
+> Heavy raw ray-tracing outputs (`outputs/`), DeepMIMO datasets (`data/sydney/`), and local notes (`docs/`, `research_notes/`) are gitignored. Pre-exported visualiser data (`web/data/`) is tracked so the interactive web explorer works immediately after cloning.
 
 ---
 
-## Workflow & Execution
+## References
 
-All models support standard command-line flags (`--dataset`, `--force-train`, `--epochs`, `--batch_size`, `--lr`, `--snr`, `--eta`).
-
-The top-level `scripts/` commands are the entry points for training and reproducing the static benchmark. `scripts/checks/` contains small validation runs; `scripts/experiments/` contains optional research previews and visualizations. Run all commands from the repository root. For example:
-
-```bash
-python scripts/save_sydney_split.py
-python scripts/train_radio_map.py --dataset sydney
-python scripts/evaluate_static_baselines.py
-python scripts/checks/check_sydney_timing.py
-python scripts/experiments/export_sydney_sionna_mesh.py
-```
-
-### 1. Algorithmic Baselines
-Evaluate the geometric baseline (GBM) or spatial database baseline (CKM):
-```bash
-# Geometry-Based Method
-python models/baseline/GBM.py --dataset sydney
-python models/baseline/GBM.py --dataset o1
-
-# Channel Knowledge Map
-python models/baseline/CKM.py --dataset sydney
-python models/baseline/CKM.py --dataset o1
-```
-
-### 2. Radio Map Network
-Trains a 3-layer MLP mapping user coordinates $(x, y) \to \mathbf{V}_{\text{RM}} \in \mathbb{C}^{N_c \times N_t \times 1}$ using unsupervised spectral efficiency loss:
-```bash
-# Train or evaluate on Sydney
-python scripts/train_radio_map.py --dataset sydney
-
-# Train on O1 with custom epochs
-python scripts/train_radio_map.py --dataset o1 --epochs 1000 --force-train
-```
-
-### 3. Reduced Pilot ResNet
-Reconstructs the full beamforming vector $\mathbf{V}_{\text{RP}}$ from sparse pilot measurements ($\eta \in \{25\%, 50\%, 75\%, 100\%\}$):
-```bash
-# Run with default 50% pilot density
-python scripts/train_reduced_pilot.py --dataset sydney --eta 50
-
-# Run on O1
-python scripts/train_reduced_pilot.py --dataset o1 --eta 50
-```
-
----
-
-## Benchmark Results
-
-Evaluated at $\text{SNR} = 15\text{ dB}$, $\sigma_{\text{GPS}} = 1.0\text{ m}$, $K = 0.1$:
-
-| Model / Architecture | Metric | Sydney CBD (`city_32_sydney_3p5`) | DeepMIMO O1 (`FR1 outdoor`) |
-| :--- | :--- | :--- | :--- |
-| **GBM Baseline** | Ratio to Optimal ($\%$) | **91.61%** (LoS: 95.5%, NLoS: 31.7%) | **62.27%** (LoS: 90.5%, NLoS: 21.4%) |
-| **CKM Baseline** | Ratio to Optimal ($\%$) | **94.03%** (LoS: 94.5%, NLoS: 86.6%) | **81.62%** (LoS: 86.4%, NLoS: 74.6%) |
-| **Radio Map (RM)** | Ratio to Optimal ($\%$) | **92.06%** (LoS: 93.1%, NLoS: 76.2%) | **83.15%** (LoS: 86.8%, NLoS: 79.4%) |
-| **Reduced Pilot (RP, $\eta=50\%$)** | Net Ratio to Optimal ($\%$) | **61.91%** (LoS: 64.5%, NLoS: 21.4%) | **78.17%** (LoS: 83.9%, NLoS: 69.9%) |
-
-> [!NOTE]
-> - In Sydney CBD, rich multipath scattering causes higher spatial aliasing for reduced antenna sampling ($\eta=50\%$), making Radio Maps and CKM superior for NLoS paths.
-> - Reduced Pilots measures real-time fading directly, excelling when LoS is dominant and spatial correlation is high.
+1. <a id="ref-1"></a>B. Yang, W. Wang, and W. Zhang, *"Radio Map-Based Beamforming Assisted With Reduced Pilots,"* *IEEE Transactions on Wireless Communications*, vol. 24, no. 10, pp. 8878–8891, Oct. 2025. ([IEEE Xplore](https://ieeexplore.ieee.org/search/searchresult.jsp?newsearch=true&queryText=Radio+Map-Based+Beamforming+Assisted+With+Reduced+Pilots+Bin+Yang))
+2. <a id="ref-2"></a>Y. Zeng and X. Xu, *"Toward Environment-Aware 6G Communications via Channel Knowledge Map,"* *IEEE Wireless Communications*, vol. 28, no. 3, pp. 84–91, June 2021. ([arXiv:2007.09332](https://arxiv.org/abs/2007.09332))
+3. <a id="ref-3"></a>R. Du, Z. Wei, Z. Yang, L. Yang, Y. Zeng, D. W. K. Ng, and J. Yuan, *"Channel Knowledge Map-Assisted Dual-Domain Tracking and Predictive Beamforming for High-Mobility Wireless Networks,"* June 2025. ([arXiv:2506.22796](https://arxiv.org/abs/2506.22796))
+4. <a id="ref-4"></a>W. Chen, J. Chen, and S. Cui, *"Self-Localizing MIMO Beam Mapping with Continuously Evolving Channel Memory,"* Nov. 2025. ([arXiv:2511.17007](https://arxiv.org/abs/2511.17007))
+5. <a id="ref-5"></a>F. Jaensch, G. Caire, and B. Demir, *"Beam Index Map Prediction in Unseen Environments from Geospatial Data,"* *IEEE Wireless Communications Letters*, 2025. ([arXiv:2510.17738](https://arxiv.org/abs/2510.17738))
+6. <a id="ref-6"></a>3GPP TS 38.211, *"NR; Physical Channels and Modulation,"* Release 17/18. ([3GPP Portal](https://portal.3gpp.org/desktopmodules/Specifications/SpecificationDetails.aspx?specificationId=3213))

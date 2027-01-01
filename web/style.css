@@ -29,6 +29,15 @@ body.dark {
   --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
+/* Okabe–Ito colour-blind-safe palette (deuteranopia / protanopia / tritanopia) */
+body.cb-mode {
+  --c-stale: #d55e00; /* vermilion */
+  --c-map: #0072b2;   /* blue */
+  --c-mgap: #cc79a7;  /* reddish purple */
+  --c-pilot: #009e73; /* bluish green */
+  --c-gbm: #e69f00;   /* orange */
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body {

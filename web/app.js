@@ -130,13 +130,21 @@
     return Boolean(exp && exp.isSelfHealing);
   }
 
-  const SH_COLORS = {
+  const SH_COLORS_STD = {
     0: "#f97316", // Failsafe RP 100% Pilot
     1: "#06b6d4", // Same-Day 3x3 EWMA Buffer (0%p)
     2: "#4f46e5", // Consolidated Fourier RM (0%p)
     3: "#16a34a", // 3D GBM Direct LoS (0%p)
     4: "#eab308", // Staleness Probe RP 100%
   };
+  const SH_COLORS_CB = {
+    0: "#d55e00", // Vermilion (Failsafe RP 100%)
+    1: "#56b4e9", // Sky blue (3x3 EWMA Buffer)
+    2: "#cc79a7", // Reddish purple (Fourier RM)
+    3: "#0072b2", // Deep blue (3D GBM Direct LoS)
+    4: "#f0e442", // Yellow (Staleness Probe)
+  };
+  const SH_COLORS = { ...SH_COLORS_STD };
 
   const SH_LEGEND_TIPS = {
     old_sf: "Zero-forgetting check: standalone 0%-pilot Fourier RM on 200 already-mapped SF roads.",
@@ -1467,6 +1475,20 @@
     const textCol = cssVar("--text");
     const mutedCol = cssVar("--muted");
     const gridCol = cssVar("--border");
+    const cb = document.body.classList.contains("cb-mode");
+    const pal = cb
+      ? {
+          oldSf: "#009e73", liveSe: "#0072b2", examRm: "#cc79a7", pilot: "#d55e00", pilotTxt: "#d55e00",
+          scaffBar: "#d55e00", clearBar: "#0072b2",
+          full: "#0072b2", noScell: "#009e73", noEwma: "#cc79a7", noProbe: "#e69f00", stat: "#64748b",
+          scaffShade: "rgba(213, 94, 0, 0.12)", pilotFill: "rgba(213, 94, 0, 0.10)",
+        }
+      : {
+          oldSf: "#0f766e", liveSe: "#2563eb", examRm: "#4f46e5", pilot: "#f97316", pilotTxt: "#ea580c",
+          scaffBar: "#e11d48", clearBar: "#2563eb",
+          full: "#2563eb", noScell: "#0d9488", noEwma: "#9333ea", noProbe: "#d97706", stat: "#64748b",
+          scaffShade: "rgba(239, 68, 68, 0.13)", pilotFill: "rgba(234, 88, 12, 0.09)",
+        };
     const isUnseen = state.shScenario === "unseen";
     const snap = shCurrentSnap();
 
@@ -1485,10 +1507,10 @@
         const toVal = (pct, oBps) => (usePct ? pct : (pct / 100.0) * oBps);
         entries = [
           ["Unhealed RM", toVal(b.fourier_unhealed_exam_2m.rm_all, oEx), "#94a3b8"],
-          ["Always RP 100%", toVal(b.always_rp100_traffic_all, oTr), "#f97316"],
-          ["Live Healing", toVal(snap.all_pct, oTr), "#2563eb"],
-          ["Healed RM", toVal(snap.exam_hyb_pct, oEx), "#4f46e5"],
-          ["Old SF", toVal(snap.mapped_sf_pct, oMp), "#0f766e"],
+          ["Always RP 100%", toVal(b.always_rp100_traffic_all, oTr), pal.pilot],
+          ["Live Healing", toVal(snap.all_pct, oTr), pal.liveSe],
+          ["Healed RM", toVal(snap.exam_hyb_pct, oEx), pal.examRm],
+          ["Old SF", toVal(snap.mapped_sf_pct, oMp), pal.oldSf],
         ];
         chosenName = "Healed RM";
         if (!usePct) maxVal = Math.max(...entries.map((e) => e[1]), 1.0) * 1.18;
@@ -1539,8 +1561,8 @@
         chartCtx.textBaseline = "middle";
         const [sp0, sp1] = sc.scaffolding_passes;
         const pItems = [
-          ["#e11d48", `Scaffolding · P${sp0 + 10}–${sp1}`],
-          ["#2563eb", `Post-Clear · P${sp1 + 16}–70`],
+          [pal.scaffBar, `Scaffolding · P${sp0 + 10}–${sp1}`],
+          [pal.clearBar, `Post-Clear · P${sp1 + 16}–70`],
         ];
         let plx = padL;
         pItems.forEach(([c, t]) => {
@@ -1572,8 +1594,8 @@
           const gcx = padL + slotW * (i + 0.5);
           const isBest = g.key === "full_self_healing";
           const pairs = [
-            [gcx - barW / 2 - gap / 2, g.scaffVal, g.scaffPil, "#e11d48"],
-            [gcx + barW / 2 + gap / 2, g.clearVal, g.clearPil, "#2563eb"],
+            [gcx - barW / 2 - gap / 2, g.scaffVal, g.scaffPil, pal.scaffBar],
+            [gcx + barW / 2 + gap / 2, g.clearVal, g.clearPil, pal.clearBar],
           ];
           pairs.forEach(([cx, val, pil, col]) => {
             const bh = Math.max(0, (Math.min(maxVal, val) / maxVal) * plotH);
@@ -1754,14 +1776,14 @@
 
       const allIdx = passes.map((_, i) => i);
       const retrainIdx = passes.filter((ps) => ps.p === 0 || ps.retrain).map((ps) => ps.p);
-      drawSeries("old_sf", passes.map((ps) => ps.mapped_sf_pct), "#0f766e", 1.8, [], yOf, retrainIdx);
-      drawSeries("live_se", passes.map((ps) => ps.all_pct), "#2563eb", 2.3, [], yOf, allIdx);
-      drawSeries("exam_rm", passes.map((ps) => ps.exam_hyb_pct), "#4f46e5", 2.2, [5, 3], yOf, retrainIdx);
-      drawSeries("pilots", passes.map((ps) => ps.pilot_pct), "#f97316", 1.8, [4, 3], yPil, allIdx);
+      drawSeries("old_sf", passes.map((ps) => ps.mapped_sf_pct), pal.oldSf, 1.8, [], yOf, retrainIdx);
+      drawSeries("live_se", passes.map((ps) => ps.all_pct), pal.liveSe, 2.3, [], yOf, allIdx);
+      drawSeries("exam_rm", passes.map((ps) => ps.exam_hyb_pct), pal.examRm, 2.2, [5, 3], yOf, retrainIdx);
+      drawSeries("pilots", passes.map((ps) => ps.pilot_pct), pal.pilot, 1.8, [4, 3], yPil, allIdx);
 
       // Right axis ticks (Pilot Rate — clean, no heavy vertical spine)
       chartCtx.save();
-      chartCtx.fillStyle = "#ea580c";
+      chartCtx.fillStyle = pal.pilotTxt;
       chartCtx.globalAlpha = !hov || hov === "pilots" ? 1.0 : 0.35;
       chartCtx.font = "10.5px -apple-system, sans-serif";
       chartCtx.textAlign = "left";
@@ -1786,9 +1808,9 @@
         const rightSide = state.idx > passes.length * 0.72;
         const dxLbl = rightSide ? -6 : 6;
         for (const [k, yy, col, txt, below] of [
-          ["live_se", yOf(curSnap.all_pct), "#2563eb", `${curSnap.all_pct.toFixed(1)}%`, false],
-          ["exam_rm", yOf(curSnap.exam_hyb_pct), "#4f46e5", `${curSnap.exam_hyb_pct.toFixed(1)}%`, true],
-          ["pilots", yPil(curSnap.pilot_pct), "#ea580c", `${curSnap.pilot_pct.toFixed(1)}%`, curSnap.pilot_pct > 90],
+          ["live_se", yOf(curSnap.all_pct), pal.liveSe, `${curSnap.all_pct.toFixed(1)}%`, false],
+          ["exam_rm", yOf(curSnap.exam_hyb_pct), pal.examRm, `${curSnap.exam_hyb_pct.toFixed(1)}%`, true],
+          ["pilots", yPil(curSnap.pilot_pct), pal.pilotTxt, `${curSnap.pilot_pct.toFixed(1)}%`, curSnap.pilot_pct > 90],
         ]) {
           chartCtx.globalAlpha = !hov || hov === k ? 1.0 : 0.2;
           chartCtx.beginPath();
@@ -1820,10 +1842,10 @@
       // Interactive hoverable inline legend along bottom
       chartCtx.font = "600 9.5px -apple-system, sans-serif";
       const items = [
-        ["old_sf", "#0f766e", "Old SF"],
-        ["live_se", "#2563eb", "Live SE"],
-        ["exam_rm", "#4f46e5", "Healed RM"],
-        ["pilots", "#f97316", "Pilot Rate"],
+        ["old_sf", pal.oldSf, "Old SF"],
+        ["live_se", pal.liveSe, "Live SE"],
+        ["exam_rm", pal.examRm, "Healed RM"],
+        ["pilots", pal.pilot, "Pilot Rate"],
       ];
       let lx = padL;
       items.forEach(([key, col, txt]) => {
@@ -1856,9 +1878,9 @@
       const [sp0, sp1] = sc.scaffolding_passes;
       const sx0 = xOf(sp0 - 1);
       const sx1 = xOf(sp1 - 1);
-      chartCtx.fillStyle = "rgba(239, 68, 68, 0.13)";
+      chartCtx.fillStyle = pal.scaffShade;
       chartCtx.fillRect(sx0, padT, sx1 - sx0, plotH);
-      chartCtx.fillStyle = "#dc2626";
+      chartCtx.fillStyle = pal.scaffBar;
       chartCtx.font = "600 9.5px -apple-system, sans-serif";
       chartCtx.textAlign = "center";
       chartCtx.textBaseline = "bottom";
@@ -1867,11 +1889,11 @@
       const hov = state.shHoverSeries;
       const yPil = (pct) => padT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
       const specs = [
-        ["static_no_healing", "#64748b", 1.3, [2, 3]],
-        ["no_s_cell", "#0d9488", 1.5, [4, 2, 1, 2]],
-        ["no_ewma", "#9333ea", 1.5, [5, 3]],
-        ["no_staleness_probe", "#d97706", 1.9, [5, 3]],
-        ["full_self_healing", "#2563eb", 2.4, []],
+        ["static_no_healing", pal.stat, 1.3, [2, 3]],
+        ["no_s_cell", pal.noScell, 1.5, [4, 2, 1, 2]],
+        ["no_ewma", pal.noEwma, 1.5, [5, 3]],
+        ["no_staleness_probe", pal.noProbe, 1.9, [5, 3]],
+        ["full_self_healing", pal.full, 2.4, []],
       ];
 
       // Active system's Pilot Rate curve (shown when a System is selected OR when hovering a key/pill)
@@ -1888,11 +1910,11 @@
         chartCtx.lineTo(xOf(selArr.length - 1), padT + plotH);
         chartCtx.lineTo(xOf(0), padT + plotH);
         chartCtx.closePath();
-        chartCtx.fillStyle = "rgba(234, 88, 12, 0.09)";
+        chartCtx.fillStyle = pal.pilotFill;
         chartCtx.globalAlpha = pilActive ? 1.0 : 0.15;
         chartCtx.fill();
 
-        chartCtx.strokeStyle = "#ea580c";
+        chartCtx.strokeStyle = pal.pilotTxt;
         chartCtx.lineWidth = hov === "pilots" ? 2.4 : 1.5;
         chartCtx.globalAlpha = pilActive ? 0.9 : 0.18;
         chartCtx.setLineDash([4, 3]);
@@ -1907,7 +1929,7 @@
 
       // Right axis ticks (Pilot Rate)
       chartCtx.save();
-      chartCtx.fillStyle = "#ea580c";
+      chartCtx.fillStyle = pal.pilotTxt;
       chartCtx.globalAlpha = selArr ? ((!hov || hov === "pilots" || Boolean(sc.curves[hov])) ? 1.0 : 0.35) : 0.25;
       chartCtx.font = "10.5px -apple-system, sans-serif";
       chartCtx.textAlign = "left";
@@ -1956,13 +1978,13 @@
         const cy = yOf(selArr[idxClamped][1]);
         const py = yPil(selArr[idxClamped][4]);
         const selSpec = specs.find(([k]) => k === activeVar);
-        const selCol = selSpec ? selSpec[1] : "#2563eb";
+        const selCol = selSpec ? selSpec[1] : pal.full;
         const rightSide = idxClamped > selArr.length * 0.78;
         const dxLbl = rightSide ? -6 : 6;
         chartCtx.save();
         for (const [k, yy, col, txt, below] of [
           [activeVar, cy, selCol, `${selArr[idxClamped][1].toFixed(1)}%`, false],
-          ["pilots", py, "#ea580c", `${selArr[idxClamped][4].toFixed(0)}%p`, selArr[idxClamped][4] > 88],
+          ["pilots", py, pal.pilotTxt, `${selArr[idxClamped][4].toFixed(0)}%p`, selArr[idxClamped][4] > 88],
         ]) {
           chartCtx.globalAlpha = !hov || hov === k || hov === activeVar ? 1.0 : 0.2;
           chartCtx.beginPath();
@@ -1992,12 +2014,12 @@
 
       chartCtx.font = "600 9px -apple-system, sans-serif";
       const items = [
-        ["full_self_healing", "#2563eb", "Full"],
-        ["no_s_cell", "#0d9488", "No S_cell"],
-        ["no_ewma", "#9333ea", "No EWMA"],
-        ["no_staleness_probe", "#d97706", "No Probe"],
-        ["static_no_healing", "#64748b", "Static"],
-        ["pilots", "#ea580c", "Pilot Rate"],
+        ["full_self_healing", pal.full, "Full"],
+        ["no_s_cell", pal.noScell, "No S_cell"],
+        ["no_ewma", pal.noEwma, "No EWMA"],
+        ["no_staleness_probe", pal.noProbe, "No Probe"],
+        ["static_no_healing", pal.stat, "Static"],
+        ["pilots", pal.pilotTxt, "Pilot Rate"],
       ];
       let lx = padL;
       items.forEach(([key, col, txt]) => {
@@ -2491,6 +2513,14 @@
   // ---- Events ----
   function wireEvents() {
     window.addEventListener("resize", resizeAll);
+
+    $("cb-btn").addEventListener("click", () => {
+      const cb = document.body.classList.toggle("cb-mode");
+      Object.assign(SH_COLORS, cb ? SH_COLORS_CB : SH_COLORS_STD);
+      $("cb-btn").classList.toggle("btn-accent", cb);
+      $("cb-btn").textContent = cb ? "CB palette ✓" : "CB palette";
+      renderAll();
+    });
 
     $("theme-btn").addEventListener("click", () => {
       const dark = document.body.classList.toggle("dark");

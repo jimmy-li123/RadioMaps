@@ -1,18 +1,18 @@
 # MGAP: Map-Guided Adaptive Pilot Triggering for Mobility-Aware Urban Beamforming
 
-An Honours-level 5G/6G MIMO beamforming research codebase and interactive web visualiser investigating when a learned urban Radio Map (RM) with road-constrained tracking can replace bandwidth-expensive pilots for moving vehicles, and when pilots must be triggered. Additionally, this project analyses when and how failsafe pilots can self-heal the Radio Map in a potential real-world deployment.
+A 5G/6G MIMO beamforming Taste of Research (2026) codebase and interactive web visualiser investigating when a learned urban Radio Map (RM) with road-constrained tracking can replace bandwidth-expensive pilots for moving vehicles, and when pilots must be triggered. Additionally, this project analyses when and how failsafe pilots can self-heal the Radio Map in a potential real-world deployment.
 
 - **Interactive Web Explorer:** Zero-dependency static HTML/JS dashboard in [`web/`](web/) — mobile-ready with touch pan & pinch-zoom across **8 interactive experiment tabs**, auto-deployed via GitHub Pages ([`https://jimmy-li123.github.io/RadioMaps/`](https://jimmy-li123.github.io/RadioMaps/)).
 - **Ray-Tracing Engine:** Coherent 3D electromagnetic simulations via **Sionna RT 2.2.0** (`PathSolver`, specular reflection + diffraction + Lambertian diffuse scattering $S=0.2$) on OpenStreetMap road networks in **San Francisco (North Beach)** and **Munich (Old Town)**, alongside DeepMIMO **Sydney CBD** baselines.
 
 ---
 
-## Core Architecture: Unified Self-Healing MGAP (100% Causal)
+## Core Architecture: Unified Self-Healing MGAP
 
-Building on Yang et al. (2025) [[1]](#ref-1), *"Radio Map-Based Beamforming Assisted With Reduced Pilots"*, and the Channel Knowledge Map (CKM) paradigm [[2]](#ref-2), **MGAP** (*Map-Guided Adaptive Pilot triggering*) combines six causal components:
+Building on Yang et al. (2025) [[1]](#ref-1), *"Radio Map-Based Beamforming Assisted With Reduced Pilots"*, **MGAP** (*Map-Guided Adaptive Pilot triggering*) combines six components:
 
 1. **Map-Switched 0%-Pilot Hybrid Predictor:**
-   - **LoS:** Closed-form 3D Geometry-Based Method (**3D GBM**) steering directly to the predicted vehicle position (extended via 2D Kronecker steering to planar rooftop UPAs).
+   - **LoS:** Closed-form 3D Geometry-Based Method (**3D GBM**) steering directly to the predicted vehicle position.
    - **NLoS:** **Fourier Radio Map** (`FourierRadioMapNet`, 6-octave Fourier coordinate encoding trained on clean channels with $1.5\text{–}2.0\text{ m}$ GPS regularisation) capturing rich multipath reflections without pilot overhead.
 2. **Road-Constrained OSM Particle Filter + Adaptive GNSS (`0.5 ↔ 2.0 Hz`):** Fuses Gauss–Markov correlated GNSS with $10\text{ Hz}$ wheel-speed odometry on the directed OSM road graph (including a stationary wheel-speed guard at red lights), sleeping GNSS to `0.5 Hz` on straight roads and bursting to `2.0 Hz` when particles split across forks.
 3. **Failsafe 1 — Proactive Beam-Divergence Turn Trigger:** At upcoming forks, compares the Hybrid beams predicted on each plausible outgoing branch. When inter-branch beam overlap drops below `0.50` and at least one candidate branch has direct 3D map-LoS (staying on 0%-pilot `Fourier RM` when all branches are NLoS behind buildings, where noisy pilots underperform the map), MGAP proactively requests a fresh position-independent **Reduced Pilot (RP)** slot.
@@ -182,6 +182,12 @@ pip install -r requirements.txt
 
 > [NOTE]
 > Heavy raw ray-tracing outputs (`outputs/`), DeepMIMO datasets (`data/sydney/`), and local notes (`docs/`, `research_notes/`) are gitignored. Pre-exported visualiser data (`web/data/`) is tracked so the interactive web explorer works immediately after cloning.
+
+---
+
+## Acknowledgements
+
+Developed as part of the **UNSW Sydney Year 3 Taste of Research** program, **School of Electrical Engineering and Telecommunications (EET)**, under the supervision of **Prof. Wei Zhang** and co-supervision of **Bin Yang**.
 
 ---
 
